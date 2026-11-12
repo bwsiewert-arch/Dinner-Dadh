@@ -824,6 +824,15 @@ const DINERS = {
 function dinerLook(type) { return makeLook(Object.assign({ skin: pick(SKINS), hair: pick(HAIRS), eyes: pick(['#4a3a30', '#5d6a70', '#5f86b0', '#3f6a4a']) }, DINERS[type].look())); }
 
 const NLEV = 32;
+// difficulty: pat = patience drain, gap = time between diners, goal = credit goals, supply = supply rewards, cap = best star rating
+const DIFFS = {
+  chill: { name: 'CHILL', pat: .8, gap: 1.18, goal: .85, supply: .5, cap: 2, desc: 'RELAXED DINERS, A SLOWER DOOR AND LOWER GOALS. SUPPLY REWARDS ARE HALVED AND 3 STARS NEED A HARDER SETTING.' },
+  normal: { name: 'NORMAL', pat: 1, gap: 1, goal: 1, supply: 1, cap: 3, desc: 'THE STANDARD SERVICE.' },
+  hard: { name: 'HARD', pat: 1.4, gap: .8, goal: 1.2, supply: 1.5, cap: 3, desc: 'IMPATIENT DINERS, A BUSIER DOOR AND HIGHER GOALS. 50% MORE SUPPLY.' },
+  brutal: { name: 'BRUTAL', pat: 1.9, gap: .66, goal: 1.4, supply: 2, cap: 3, desc: 'THE RUSH NEVER ENDS AND NOBODY WAITS. DOUBLE SUPPLY FOR THE BRAVE.' },
+};
+const DIFF = () => DIFFS[save.settings.diff] || DIFFS.normal;
+const dgoal = g => Math.round(g * DIFF().goal / 10) * 10;
 const totalStarsOf = s => Object.values(s.career.stars).reduce((a, b) => a + b, 0);
 const HEROES = [
   { id: 'katniss', name: 'KATNISS', power: 'STEADY: BALANCED SPEED, NO DRAWBACKS', ch: 0 },
@@ -956,6 +965,7 @@ function levelDef(li) {
   const waves = li === 19
     ? [{ name: 'GUESTS', start: 0, end: 50, gap: [7, 9], pair: .5 }, { name: 'TOASTS', start: 58, end: 120, gap: [5.2, 6.4], pair: .55 }, { name: 'RUSH', start: 126, end: 176, gap: [3.9, 4.9], pair: .65 }]
     : wavesFor(diff, len);
+  goal = dgoal(goal);
   if (boss) { waves[0].name = 'DOORS OPEN'; waves[1].name = 'FULL HOUSE'; waves[2].name = 'BOSS RUSH'; }
   return {
     mode: 'career', li, ch, l, meal, menu, goal, expert: Math.round(goal * 1.35 / 10) * 10, len, diff, waves, boss, refill: li >= 20,
@@ -965,7 +975,7 @@ function levelDef(li) {
 }
 function challengeDef(ci) {
   const c = CHALLENGES[ci];
-  return { mode: 'challenge', li: -1, ci, cid: c.id, name: c.name, ch: c.ch, l: 0, meal: c.meal, menu: levelMenu(40 + ci, c.meal, c.ch), goal: c.goal, expert: Math.round(c.goal * 1.35 / 10) * 10, len: c.len, diff: c.diff,
+  return { mode: 'challenge', li: -1, ci, cid: c.id, name: c.name, ch: c.ch, l: 0, meal: c.meal, menu: levelMenu(40 + ci, c.meal, c.ch), goal: dgoal(c.goal), expert: Math.round(dgoal(c.goal) * 1.35 / 10) * 10, len: c.len, diff: c.diff,
     waves: wavesFor(c.diff, c.len), patience: c.patience || (1 + c.diff * .25), lastCall: Math.round(146 * c.len / 180), event: null, boss: null, only: c.only || null, gapMul: c.gapMul || 1, pairAll: c.pair || null, dim: !!c.dim, portions: c.portions || PORTIONS, chainMul: c.chainMul || 1 };
 }
 function endlessDef() {
@@ -984,7 +994,7 @@ function defaultSave() {
     endless: { board: [], bestScore: 0, mostServed: 0, bestChain: 0, runs: 0, bestMinutes: 0 },
     challenge: { stars: {}, best: {} },
     stats: { perfects: 0, shiftsPlayed: 0, customersServed: 0, customersLost: 0, totalCredits: 0, bestChainEver: 0 },
-    settings: { muted: false, hero: 'katniss', gfx: 'medium' }, savedAt: null,
+    settings: { muted: false, hero: 'katniss', gfx: 'medium', diff: 'normal', shake: true }, savedAt: null,
   };
 }
 const num = (v, lo, hi, def) => Number.isFinite(+v) ? clamp(Math.floor(+v), lo, hi) : def;
@@ -1016,6 +1026,7 @@ function normalizeSave(o) {
   const st = o.settings || {};
   d.settings.muted = !!st.muted; d.settings.hero = HEROES.some(h => h.id === st.hero) ? st.hero : 'katniss';
   d.settings.gfx = ['low', 'medium', 'high'].includes(st.gfx) ? st.gfx : 'medium';
+  d.settings.diff = DIFFS[st.diff] ? st.diff : 'normal'; d.settings.shake = st.shake !== false;
   d.savedAt = typeof o.savedAt === 'string' ? o.savedAt.slice(0, 40) : null;
   syncHeroes(d);
   return d;
@@ -1422,7 +1433,7 @@ function startSession(def, heroId) {
     chain: { kind: null, n: 0, pulse: 0 }, weights, mix, cap: up.tray ? 2 : 1,
     tables: room.tables.map((t, i) => ({ i, cx: t.cx, cy: t.cy, col: t.col, state: 'empty', group: null, orders: [], got: [], need: 0, served: 0, timer: 0, flash: 0, watered: false, caked: false })),
     stations: room.menu.map((d, i) => ({ i, dish: d, x: room.xs[i], portions: d === null ? 0 : d === 'cake' ? 6 : PT, max: d === null ? 8 : d === 'cake' ? 6 : PT, flash: 0, banquet: d === null })),
-    calls: def.boss ? 1 + (up.radio ? 1 : 0) : 0, ally: null, bossQ: def.boss ? def.boss.parties.map(p => Object.assign({ done: false }, p)) : [], bossDone: 0, bossFail: 0,
+    calls: 1 + (up.radio ? 1 : 0), callN: 1, ally: null, diff: save.settings.diff, credPop: 0, lastCr: 0, bossQ: def.boss ? def.boss.parties.map(p => Object.assign({ done: false }, p)) : [], bossDone: 0, bossFail: 0,
     songCD: 10, goose: null, gooseCD: 14, snowUsed: false, banquetOn: false, newCards: [],
     K: { x: (sp % GC) * CS + 8, y: ((sp / GC) | 0) * CS + 8, dir: 0, path: [], queue: [], cur: null, busy: 0, hands: [], t: 0, moving: false },
     sae: { x: 340, tx: 340, dir: 0, t: 0, ladle: 0, idle: 2, moving: false },
@@ -1432,6 +1443,31 @@ function startSession(def, heroId) {
   if (def.li === 19) S.evAt = 62;
   parts.length = 0; floaters.length = 0;
   screen = 'play'; paused = false; sfx.bell(); setAmbient(true);
+}
+// ----- game feel: camera shake, rings, coins and the table-clean sparkle
+const SHK = { t: 0, dur: .01, mag: 0 };
+function addShake(mag, dur = .22) {
+  if (!save.settings.shake || screen !== 'play') return;
+  if (GFX === 'low') mag *= .6;
+  if (SHK.t <= 0 || mag >= SHK.mag * (SHK.t / SHK.dur)) { SHK.mag = mag; SHK.dur = dur; SHK.t = dur; }
+}
+function shakeOff() {
+  if (SHK.t <= 0) return { x: 0, y: 0 };
+  const k = SHK.t / SHK.dur, m = SHK.mag * k * k * view.ws * (view.cssW < 500 ? .6 : 1);
+  return { x: Math.sin(clock * 83) * m, y: Math.cos(clock * 71) * m * .8 };
+}
+function ripple(x, y, col = C.off, r1 = 40, life = .4, sq = .5, r0 = 4) { parts.push({ kind: 'ring', x, y, vx: 0, vy: 0, t: 0, life, col, r0, r1, sq }); }
+function coinBurst(x, y, n = 6) {
+  n = GFX === 'low' ? 2 : GFX === 'high' ? n + 3 : n;
+  for (let i = 0; i < n; i++) parts.push({ kind: 'coin', x: x + rand(-10, 10), y, vx: rand(-45, 45), vy: rand(-150, -90), t: 0, life: rand(.6, .9) });
+}
+function cleanFx(tb) {
+  const cols = ['#bff3ea', '#ffffff', '#a6e0d8'];
+  parts.push({ kind: 'tflash', x: tb.cx, y: tb.cy - 4, vx: 0, vy: 0, t: 0, life: .45 });
+  parts.push({ kind: 'shine', x: tb.cx, y: tb.cy - 4, vx: 0, vy: 0, t: 0, life: .5 });
+  ripple(tb.cx, tb.cy + 2, '#bff3ea', 70, .5, .38); ripple(tb.cx, tb.cy + 2, '#ffffff', 46, .38, .38, 2);
+  parts.push({ kind: 'check', x: tb.cx, y: tb.cy - 40, vx: 0, vy: -26, t: 0, life: .9 });
+  sparkle(tb.cx, tb.cy - 6, 12, cols); addFloat('SPOTLESS!', tb.cx, tb.cy - 62, '#bff3ea'); addShake(1.6, .14); sfx.match();
 }
 const heroSpeed = () => 170 * (S.up.shoes ? 1.2 : 1) * (S.hero === 'haymitch' ? .8 : S.hero === 'younghaymitch' ? 1.3 : 1);
 const bonusMul = () => S.hero === 'finnick' ? 1.5 : 1;
@@ -1461,7 +1497,7 @@ function spawnBoss(p) {
   const cols = [...new Set(S.tables.map(t => t.col))];
   const grp = { id: S.nextId++, size: 2, type: 'vip', members, state: 'enter', patience: 5, spot: -1, table: -1, shake: 0, flashT: 0, flashI: 0, angry: false, sect: pick(cols), boss: { tag: bd.tag, total: p.courses, course: 1, bank: 0 } };
   S.groups.push(grp); S.queue.unshift(grp); assignSpots(); S.door = 1.4; sfx.door();
-  S.banner = { a: 'BOSS: ' + bd.who + ' ARRIVES', b: p.courses + ' COURSES. SEAT THEM FIRST.' + (S.calls > 0 && !S.ally ? ' TAP CALL FOR A FRIEND.' : ''), t: 0, life: 3.4 }; sfx.siren();
+  S.banner = { a: 'BOSS: ' + bd.who + ' ARRIVES', b: p.courses + ' COURSES. SEAT THEM FIRST.' + (S.calls > 0 && !S.ally ? ' TAP CALL FOR A FRIEND.' : ''), t: 0, life: 3.4 }; sfx.siren(); addShake(5, .5);
 }
 function assignSpots() {
   S.queue.forEach((grp, i) => {
@@ -1479,7 +1515,7 @@ function chainAction(kind, x, y) {
   const mult = Math.min(3, ch.n);
   if (mult > 1) {
     const bonus = Math.round(CHAIN_BONUS * (mult - 1) * bonusMul() * (S.hero === 'haymitch' ? 2 : 1) * (S.def.chainMul || 1)); S.credits += bonus;
-    addFloat('CHAIN X' + mult + ' +' + bonus, x, y - 14, C.amb); sfx.chain(mult);
+    addFloat('CHAIN X' + mult + ' +' + bonus, x, y - 14, C.amb); sfx.chain(mult); addShake(mult === 3 ? 3.4 : 1.5, .2); ripple(x, y + 40, C.ambL, mult === 3 ? 80 : 50, .4);
   }
 }
 function breakChain() { S.chain.kind = null; S.chain.n = 0; }
@@ -1491,7 +1527,7 @@ function seatGroup(grp, tb) {
   grp.patience = Math.min(5, grp.patience + 1); sfx.seat();
   if (grp.sect === tb.col) {
     const b = Math.round(MATCH_BONUS * grp.size * bonusMul()); S.credits += b; S.matches++; grp.patience = Math.min(5, grp.patience + .5);
-    addFloat('SEAT MATCH +' + b, tb.cx, tb.cy - 56, SECT[tb.col]); sfx.match(); sparkle(tb.cx, tb.cy - 8, 6, [SECT[tb.col], C.off]);
+    addFloat('SEAT MATCH +' + b, tb.cx, tb.cy - 56, SECT[tb.col]); sfx.match(); ripple(tb.cx, tb.cy + 2, SECT[tb.col], 60, .4); sparkle(tb.cx, tb.cy - 8, 6, [SECT[tb.col], C.off]);
   }
   chainAction('seat', tb.cx, tb.cy - 56);
 }
@@ -1501,7 +1537,7 @@ function startLeave(grp, angry) {
 }
 function angryLeave(grp) {
   if (grp.state === 'leave') return;
-  S.lost += grp.size; sfx.lost();
+  S.lost += grp.size; sfx.lost(); addShake(3.6, .3);
   const h = groupHead(grp); addFloat('LEFT HUNGRY', h.x, h.y - 62, C.dim);
   if (grp.boss) { S.credits -= 40; S.bossFail++; S.banner = { a: grp.boss.tag + ' WALKED OUT', b: '-40 CREDITS', t: 0, life: 2.6 }; }
   for (let i = 0; i < 8; i++) parts.push({ kind: 'puff', x: h.x + rand(-10, 10), y: h.y - 44 + rand(-6, 6), vx: rand(-16, 16), vy: rand(-24, -8), t: 0, life: rand(.5, .9) });
@@ -1605,7 +1641,7 @@ function perform(a) {
       collectPay(tb, null); K.busy = .3;
       chainAction('collect', tb.cx, tb.cy - 56);
     } else if (tb.state === 'tray') {
-      tb.state = 'empty'; K.busy = .25; sfx.clear(); addFloat('CLEARED', tb.cx, tb.cy - 56, C.off); chainAction('collect', tb.cx, tb.cy - 56);
+      tb.state = 'empty'; K.busy = .25; sfx.clear(); cleanFx(tb); chainAction('collect', tb.cx, tb.cy - 56);
     } else if (tb.state === 'ordering') {
       addFloat(K.hands.length ? 'WRONG RATION' : 'NEEDS ' + remaining(tb).map(d => DISHES[d].short).join(' + '), tb.cx, tb.cy - 56, C.dim); sfx.error();
     } else if (tb.state === 'eating') {
@@ -1616,7 +1652,7 @@ function perform(a) {
     if (!K.hands.length) { addFloat('NOTHING TO WASTE', K.x, K.y - 60, C.dim); return; }
     const food = K.hands.filter(h => h !== 'water'), cost = food.length * WASTE_COST;
     S.credits -= cost; S.wasted += food.length; K.hands = []; K.busy = .35; if (food.length) breakChain();
-    addFloat(cost ? '-' + cost + ' WASTE' : 'POURED OUT', K.x, K.y - 60, C.purL); sfx.waste();
+    addFloat(cost ? '-' + cost + ' WASTE' : 'POURED OUT', K.x, K.y - 60, C.purL); sfx.waste(); if (cost) addShake(2, .15);
   }
 }
 
@@ -1631,7 +1667,7 @@ function collectPay(tb, A) {
     const b = grp.boss.total * 35; earned += b; S.eventBonus += b; S.bossDone++;
     addFloat(grp.boss.tag + ' SATISFIED +' + b, tb.cx, tb.cy - 88, C.gold); sfx.unlock(); S.banner = { a: grp.boss.tag + ' SATISFIED', b: 'BOSS BONUS +' + b + ' CREDITS', t: 0, life: 2.8 };
   }
-  S.credits += earned; S.served += grp.size;
+  S.credits += earned; S.served += grp.size; coinBurst(tb.cx, tb.cy - 10, 5 + Math.min(6, earned / 20 | 0)); ripple(tb.cx, tb.cy + 2, C.ambL, 56, .45); addShake(grp.boss ? 6 : 2.2, grp.boss ? .45 : .16);
   addFloat('+' + earned + ' CR', tb.cx, tb.cy - 56, C.amb); sfx.collect(); sparkle(tb.cx, tb.cy - 8, 14, [C.ambL, C.amb, C.off]);
   tb.state = 'empty'; tb.group = null; grp.table = -1; startLeave(grp, false);
 }
@@ -1650,7 +1686,7 @@ function finishEating(tb) {
 // ----- events
 function startEvent(kind) {
   if (kind === 'propo') { S.ev = { kind, t: 0, len: 30, sum: 0, n: 0 }; S.banner = { a: 'PROPO CREW FILMING', b: 'KEEP THE AVERAGE AT 3.5 HEARTS FOR A BONUS', t: 0, life: 2.8 }; sfx.camera(); }
-  else if (kind === 'drill') { S.ev = { kind, t: 0, len: 25 }; S.banner = { a: 'AIR RAID DRILL', b: 'SEAT AND SERVE EVERYONE BEFORE LOCKDOWN', t: 0, life: 2.8 }; sfx.siren(); }
+  else if (kind === 'drill') { addShake(4, .7); S.ev = { kind, t: 0, len: 25 }; S.banner = { a: 'AIR RAID DRILL', b: 'SEAT AND SERVE EVERYONE BEFORE LOCKDOWN', t: 0, life: 2.8 }; sfx.siren(); }
   else if (kind === 'banquet') {
     const st = S.stations.find(s => s.banquet), have = S.stations.map(s => s.dish), pool = SERIES.filter(d => !have.includes(d));
     if (!st || !pool.length) return;
@@ -1709,11 +1745,13 @@ function updateParts(dt) {
     p.x += p.vx * dt; p.y += p.vy * dt;
     if (p.kind === 'steam') p.vx += Math.sin((p.t + i) * 3) * dt * 6;
     if (p.kind === 'spark') p.vy += 180 * dt;
+    if (p.kind === 'coin') p.vy += 420 * dt;
   }
   for (let i = floaters.length - 1; i >= 0; i--) { const f = floaters[i]; f.t += dt; if (f.t >= f.life) floaters.splice(i, 1); }
 }
 function updateSession(dt) {
   S.t += dt;
+  if (S.credits !== S.lastCr) { if (S.credits > S.lastCr) S.credPop = .4; S.lastCr = S.credits; } if (S.credPop > 0) S.credPop -= dt;
   if (S.banner) { S.banner.t += dt; if (S.banner.t > S.banner.life) S.banner = null; }
   if (S.door > 0) S.door -= dt; if (S.sensor > 0) S.sensor -= dt; if (S.chain.pulse > 0) S.chain.pulse -= dt;
   S.stations.forEach(s => { if (s.flash > 0) s.flash -= dt; });
@@ -1732,20 +1770,20 @@ function updateSession(dt) {
   const wi = currentWave();
   if (!endless && wi !== S.wave && wi >= 0) {
     S.wave = wi; S.spawnT = Math.min(S.spawnT, wi === 0 ? 1.5 : .3);
-    if (wi > 0) { S.banner = { a: 'WAVE ' + (wi + 1) + ' - ' + S.def.waves[wi].name, b: wi === 1 ? 'THE LINE IS GROWING' : 'HERE COMES THE RUSH. KEEP THE CHAIN GOING', t: 0, life: 2.4 }; sfx.bell(); }
+    if (wi > 0) { S.banner = { a: 'WAVE ' + (wi + 1) + ' - ' + S.def.waves[wi].name, b: wi === 1 ? 'THE LINE IS GROWING' : 'HERE COMES THE RUSH. KEEP THE CHAIN GOING', t: 0, life: 2.4 }; sfx.bell(); addShake(2, .25); }
   }
   if (wi >= 0 && !drill) {
     S.spawnT -= dt;
     if (S.spawnT <= 0) {
       let gap, pair;
-      if (endless) { gap = Math.max(2.6, 8.5 - minutes * .85) * rand(.85, 1.15); pair = Math.min(.75, .3 + minutes * .06); }
-      else { const w = S.def.waves[wi]; gap = rand(w.gap[0], w.gap[1]) * (S.def.gapMul || 1); pair = S.def.pairAll || w.pair; }
+      if (endless) { gap = Math.max(2.6, 8.5 - minutes * .85) * rand(.85, 1.15) * DIFFS[S.diff].gap; pair = Math.min(.75, .3 + minutes * .06); }
+      else { const w = S.def.waves[wi]; gap = rand(w.gap[0], w.gap[1]) * (S.def.gapMul || 1) * DIFFS[S.diff].gap; pair = S.def.pairAll || w.pair; }
       if (S.queue.length < QY.length) { spawnGroup(pair); S.spawnT = gap; } else S.spawnT = 1.5;
     }
   }
   for (const p of S.bossQ) if (!p.done && S.t >= p.at && !drill) { if (S.queue.length < QY.length) { spawnBoss(p); p.done = true; } else p.at = S.t + 1.5; }
   if (!endless && S.t >= S.def.lastCall && !S.lastCall) { S.lastCall = true; S.banner = { a: 'LAST CALL', b: 'NO NEW DINERS. FINISH UP', t: 0, life: 2.6 }; sfx.bell(); }
-  const rate = S.def.patience * (endless ? 1 + minutes * .07 : 1) * (wi === 2 && !endless ? 1.1 : 1) * allyCalm();
+  const rate = S.def.patience * (endless ? 1 + minutes * .07 : 1) * (wi === 2 && !endless ? 1.1 : 1) * allyCalm() * DIFFS[S.diff].pat;
   const K = S.K, aura = S.hero === 'prim';
   // groups
   for (const grp of S.groups.slice()) {
@@ -1784,7 +1822,7 @@ function updateSession(dt) {
   else if (K.queue.length) { K.cur = K.queue.shift(); const p = standPoint(K.cur); K.path = Math.hypot(p.x - K.x, p.y - K.y) < 1 ? [] : findPath(S.room.grid, K.x, K.y, p.x, p.y); }
   else K.moving = false;
   // end conditions
-  if (endless) { if (S.lost >= STRIKES) endSession(); return; }
+  if (endless) { if (S.t >= S.callN * 150) { S.callN++; S.calls++; S.banner = { a: 'EXTRA CALL READY', b: 'A FRIEND IS WAITING BY THE PHONE', t: 0, life: 2.4 }; } if (S.lost >= STRIKES) endSession(); return; }
   if (S.lastCall && !S.groups.length && !S.ev) S.emptyT += dt; else S.emptyT = 0;
   if (S.t >= S.def.len || S.emptyT > 1.5) endSession();
 }
@@ -1808,7 +1846,8 @@ function endSession() {
   }
   if (S.mode === 'challenge') {
     const d = S.def, won = S.credits >= d.goal; let stars = 0; if (won) stars = (S.credits >= d.expert && S.lost === 0) ? 3 : (S.lost <= 2 ? 2 : 1);
-    const cs = save.challenge, prev = cs.stars[d.cid] || 0, supply = Math.max(0, stars - prev) * 4;
+    stars = Math.min(stars, DIFFS[S.diff].cap);
+    const cs = save.challenge, prev = cs.stars[d.cid] || 0, supply = Math.round(Math.max(0, stars - prev) * 4 * DIFFS[S.diff].supply);
     if (stars > prev) cs.stars[d.cid] = stars; cs.best[d.cid] = Math.max(cs.best[d.cid] || 0, S.credits); save.supply += supply;
     S.result = { won, stars, perfect: false, supply, newBest: stars > prev, best: Math.max(prev, stars), newHeroes: [], finale: false };
     S.result.newSecrets = checkSecrets(save).filter(h => !secretsBefore.includes(h)); S.result.newCards = S.newCards;
@@ -1816,9 +1855,10 @@ function endSession() {
   }
   const d = S.def, won = S.credits >= d.goal;
   let stars = 0; if (won) stars = (S.credits >= d.expert && S.lost === 0) ? 3 : (S.lost <= 2 ? 2 : 1);
+  stars = Math.min(stars, DIFFS[S.diff].cap);
   const perfect = won && S.lost === 0 && S.wasted === 0 && S.served > 0;
   const c = save.career, prev = c.stars[d.li] || 0, firstPerfect = perfect && !c.perfect[d.li];
-  const newStars = Math.max(0, stars - prev), supply = newStars * 5 + (firstPerfect ? 5 : 0);
+  const newStars = Math.max(0, stars - prev), supply = Math.round((newStars * 5 + (firstPerfect ? 5 : 0)) * DIFFS[S.diff].supply);
   if (stars > prev) c.stars[d.li] = stars;
   c.best[d.li] = Math.max(c.best[d.li] || 0, S.credits);
   if (perfect) { c.perfect[d.li] = true; st.perfects++; }
@@ -1834,7 +1874,7 @@ function endSession() {
 // ---------------------------------------------------------------- cookbook + secret hero powers
 function markCook(id, tb) { if (!id || save.cookbook[id]) return; save.cookbook[id] = true; S.newCards.push(id); addFloat('NEW COOKBOOK CARD: ' + DISHES[id].short, tb.cx, tb.cy - 84, C.ambL); }
 function startEating(tb, msg) {
-  tb.state = 'eating'; tb.timer = Math.max(...tb.orders.map(d => DISHES[d].eat)) * rand(.9, 1.15); addFloat(msg, tb.cx, tb.cy - 56, C.purL);
+  tb.state = 'eating'; tb.timer = Math.max(...tb.orders.map(d => DISHES[d].eat)) * rand(.9, 1.15); addFloat(msg, tb.cx, tb.cy - 56, C.purL); ripple(tb.cx, tb.cy + 2, C.purL, 48, .35); addShake(.9, .1);
 }
 function serveOne(tb, dish, viaGoose) {
   const grp = tb.group, i = seatFor(tb, dish); if (i < 0) return;
@@ -1895,7 +1935,7 @@ const allyCalm = () => { const P = S && allyPerk(); return P && P.calm ? P.calm 
 const allyDuration = () => 30 + (S.up.phone ? 12 : 0);
 const allyChoices = () => HEROES.filter(h => h.id !== S.hero && (h.secret ? save.secrets.includes(h.id) : save.heroes.includes(h.id)));
 function openCall() {
-  if (screen !== 'play' || !S || S.ended || paused || !S.def.boss || S.calls <= 0 || S.ally) return;
+  if (screen !== 'play' || !S || S.ended || paused || S.calls <= 0 || S.ally) return;
   S.picking = true; paused = true; setAmbient(false); scrolls.call = { y: 0, max: 0 };
 }
 function callAlly(id) {
@@ -1903,7 +1943,7 @@ function callAlly(id) {
   S.calls--; S.picking = false; paused = false; setAmbient(true);
   const P = ALLY[id], dur = allyDuration(), h = HEROES.find(x => x.id === id);
   S.ally = { id, x: -12, y: DOOR_Y, dir: 3, t: 0, path: findPath(S.room.grid, -12, DOOR_Y, 120, DOOR_Y), hands: [], busy: 0, left: dur, total: dur, act: null, leaving: false, moving: true, name: h.name };
-  S.banner = { a: 'CALLING ' + h.name, b: P.txt, t: 0, life: 3 }; sfx.unlock(); S.door = 1.4;
+  S.banner = { a: 'CALLING ' + h.name, b: P.txt, t: 0, life: 3 }; sfx.unlock(); S.door = 1.4; addShake(3, .3); ripple(60, DOOR_Y + 6, C.purL, 90, .6);
   if (P.song) S.tables.forEach(tb => { if (tb.group && ['reading', 'ordering', 'eating', 'done'].includes(tb.state)) { tb.group.patience = Math.min(5, tb.group.patience + P.song); sparkle(tb.cx, tb.cy - 40, 5, [C.purL, C.off]); } });
 }
 function allyStand(a) {
@@ -1954,7 +1994,7 @@ function allyAct(A, P) {
     const grp = S.queue.find(q => q.state === 'queue');
     if (grp) { const empty = S.tables.filter(t => t.state === 'empty'), tb = empty.find(t => t.col === grp.sect) || empty[0]; if (tb) { if (S.selected === grp) S.selected = null; seatGroup(grp, tb); } }
   } else if (a.type === 'clear') {
-    const tb = S.tables[a.i]; if (tb.state === 'tray') { tb.state = 'empty'; sfx.clear(); addFloat('CLEARED', tb.cx, tb.cy - 56, C.off); }
+    const tb = S.tables[a.i]; if (tb.state === 'tray') { tb.state = 'empty'; sfx.clear(); cleanFx(tb); }
   } else if (a.type === 'return') {
     A.hands.forEach(d => { const st = S.stations.find(s => s.dish === d); if (st) st.portions = Math.min(st.max, st.portions + 1); }); A.hands = [];
   }
@@ -2097,7 +2137,7 @@ cv.addEventListener('pointerdown', e => {
   if (!isPage()) { // gameplay: act immediately on press
     const b = hitButton(toUI(cx, cy));
     if (b) { if (!b.disabled) b.on(); else sfx.error(); return; }
-    if (inWorld(cx, cy)) { const w = toWorld(cx, cy); playTap(w.x, w.y); }
+    if (inWorld(cx, cy)) { const w = toWorld(cx, cy); const hit = hoverTarget(w.x, w.y); playTap(w.x, w.y); ripple(w.x, w.y, hit ? C.purL : C.dim, hit ? 26 : 16, hit ? .3 : .22, .6, 2); }
     return;
   }
   ptr = { id: e.pointerId, x: cx, y: cy, sy: (scrolls[curPage] || {}).y || 0, moved: false };
@@ -2251,6 +2291,11 @@ function drawParts() {
 function drawSparks() {
   for (const p of parts) {
     const k = p.t / p.life, x = Math.round(p.x), y = Math.round(p.y);
+    if (p.kind === 'ring') { g.globalAlpha = clamp(1.1 - k, 0, 1); g.strokeStyle = p.col; g.lineWidth = k < .5 ? 2 : 1; g.beginPath(); g.ellipse(x, y, p.r0 + (p.r1 - p.r0) * Math.sqrt(k), (p.r0 + (p.r1 - p.r0) * Math.sqrt(k)) * p.sq, 0, 0, 7); g.stroke(); g.globalAlpha = 1; continue; }
+    if (p.kind === 'tflash') { g.globalAlpha = .55 * (1 - k); R(g, x - 50, y - 18, 100, 38, '#e8fffb'); g.globalAlpha = 1; continue; }
+    if (p.kind === 'shine') { g.save(); g.beginPath(); g.rect(x - 50, y - 18, 100, 38); g.clip(); const sx = x - 70 + k * 150; g.globalAlpha = .8 * (1 - k * k); g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(sx, y + 20); g.lineTo(sx + 12, y + 20); g.lineTo(sx + 32, y - 18); g.lineTo(sx + 20, y - 18); g.closePath(); g.fill(); g.restore(); g.globalAlpha = 1; continue; }
+    if (p.kind === 'check') { const s = k < .15 ? 1.5 - k * 3 : 1, a = clamp(2 - k * 2, 0, 1); g.globalAlpha = a; R(g, x - 10, y - 10, 20, 20, C.out); R(g, x - 8, y - 8, 16, 16, C.green); R(g, x - 8, y - 8, 16, 3, '#bfe8a8'); [[-5, 0], [-3, 2], [-1, 4], [1, 2], [3, 0], [5, -2], [7, -4]].forEach(([dx, dy]) => R(g, x + dx - 1, y + dy - 1, 3, 3, '#ffffff')); g.globalAlpha = 1; continue; }
+    if (p.kind === 'coin') { const w = Math.abs(Math.sin(p.t * 14)) > .35 ? 5 : 2; g.globalAlpha = clamp(2.2 - k * 2.2, 0, 1); R(g, x - 3, y - 3, w + 2, 8, C.out); R(g, x - 2, y - 2, w, 6, C.amb); R(g, x - 2, y - 2, w, 2, C.ambL); g.globalAlpha = 1; continue; }
     if (p.kind === 'spark') { R(g, x, y, 2, 2, p.col); if (k < .4) { R(g, x - 2, y, 2, 2, p.col); R(g, x + 2, y, 2, 2, p.col); } }
     else if (p.kind === 'twinkle') { const s = k < .5 ? 6 : 4; R(g, x - s, y, s * 2 + 2, 2, p.col); R(g, x, y - s, 2, s * 2 + 2, p.col); R(g, x, y, 2, 2, '#ffffff'); }
     else if (p.kind === 'note' && p.t >= 0) { g.globalAlpha = clamp(1.4 - k, 0, 1); g.drawImage(NOTE_SPR, x, y); g.globalAlpha = 1; }
@@ -2411,7 +2456,7 @@ function blitWorld(x, y, w, h) { ctx.imageSmoothingEnabled = false; ctx.drawImag
 
 // ---------------------------------------------------------------- HUD (screen space, wraps into rows on narrow windows)
 function hudItems() {
-  const it = hudItems0(); if (S && S.def.boss) it.splice(it.length - 2, 0, { k: 'call', w: view.UIW < 300 ? 40 : 58 }); return it;
+  const it = hudItems0(); if (S) it.splice(it.length - 2, 0, { k: 'call', w: view.UIW < 300 ? 40 : 58 }); return it;
 }
 function hudItems0() {
   if (view.UIW < 300) { const cw = Math.max(70, view.UIW - 8 - 56); return [{ k: 'clock', w: 50 }, { k: 'credits', w: cw }, { k: 'hands', w: 64 }, { k: 'pause', w: 28 }, { k: 'mute', w: 28 }]; }
@@ -2481,6 +2526,7 @@ function hudItem(k, x, y, w, endless) {
   } else if (k === 'credits') {
     text(g, 'CR', x, y + 8, C.dim);
     const bx = x + 16, bw = w - 16 - 62, top = endless ? Math.max(100, Math.ceil((S.credits + 1) / 250) * 250) : S.def.expert;
+    if (S.credPop > 0) R(g, bx - 2, y + 1, bw + 8, 21, C.ambL);
     R(g, bx, y + 3, bw + 4, 17, C.out); R(g, bx + 2, y + 5, bw, 13, '#3c3b37');
     const pr = clamp(S.credits / top, 0, 1);
     if (pr > 0) { R(g, bx + 2, y + 5, Math.round(bw * pr), 13, !endless && S.credits >= S.def.goal ? C.purL : C.amb); R(g, bx + 2, y + 5, Math.round(bw * pr), 2, C.ambL); }
@@ -2577,7 +2623,7 @@ function renderTitle() {
 const HOW = [
   { t: 'SEATING', lines: ['DINERS WAIT BY THE DOOR. TAP A DINER, THEN TAP AN EMPTY TABLE.', 'THE COLOR ON THEIR SCHEDULE ICON MATCHES A TABLE COLOR. MATCH THEM FOR BONUS CREDITS.', 'HEARTS SHOW PATIENCE. AT ZERO THEY LEAVE HUNGRY. SOLDIERS, MEDICS, REFUGEES, KIDS AND COMMANDERS ALL WAIT DIFFERENTLY.'] },
   { t: 'SERVING', lines: ['TAP A STATION ON THE COUNTER TO GRAB A DISH, THEN TAP THE TABLE THAT ORDERED IT. EVERY DISH HAS ITS OWN SHAPE, COLOR AND NAME TAG.', 'YOU CARRY ONE DISH. THE EXTRA TRAY SLOT UPGRADE LETS YOU CARRY TWO: TAP A STATION TWICE TO GRAB TWO. PAIRS OFTEN ORDER DIFFERENT DISHES.', 'WHEN THEY FINISH, TAP THE TABLE TO COLLECT RATION CREDITS. RICHER DISHES PAY MORE BUT TAKE LONGER TO DISH UP. PORTIONS ARE FIXED. NO SECONDS.', 'THROWING FOOD IN THE WASTE BIN COSTS 5 CREDITS.'] },
-  { t: 'BOSSES AND FRIENDS', lines: ['THE LAST SHIFT OF CHAPTERS 6, 7 AND 8 IS A BOSS SHIFT. VIP PARTIES ARRIVE AND ORDER SEVERAL COURSES, ONE AFTER ANOTHER.', 'SERVE EVERY COURSE AND COLLECT AT THE END FOR A BIG BOSS BONUS. IF A BOSS PARTY WALKS OUT YOU LOSE 40 CREDITS.', 'TAP CALL OR PRESS C TO CALL A FRIEND. PICK ANY UNLOCKED HERO. THEY SEAT, FETCH, SERVE AND COLLECT FOR 30 SECONDS, AND EACH HAS A SPECIAL PERK.', 'CHALLENGE SHIFTS ARE STAND-ALONE SHIFTS WITH ONE STRANGE RULE EACH. CLEAR CHAPTER 1 TO TRY THEM.'] },
+  { t: 'BOSSES AND FRIENDS', lines: ['THE LAST SHIFT OF CHAPTERS 6, 7 AND 8 IS A BOSS SHIFT. VIP PARTIES ARRIVE AND ORDER SEVERAL COURSES, ONE AFTER ANOTHER.', 'SERVE EVERY COURSE AND COLLECT AT THE END FOR A BIG BOSS BONUS. IF A BOSS PARTY WALKS OUT YOU LOSE 40 CREDITS.', 'TAP CALL OR PRESS C ON ANY SHIFT TO CALL A FRIEND. PICK ANY UNLOCKED HERO. THEY SEAT, FETCH, SERVE AND COLLECT FOR 30 SECONDS, AND EACH HAS A SPECIAL PERK.', 'CHALLENGE SHIFTS ARE STAND-ALONE SHIFTS WITH ONE STRANGE RULE EACH. CLEAR CHAPTER 1 TO TRY THEM.'] },
   { t: 'BONUSES', lines: ['REPEAT THE SAME ACTION (SEAT, SERVE, COLLECT) TO BUILD A CHAIN UP TO X3.', 'EVENTS: PROPO FILMING, AIR RAID DRILLS, HUNGRY RUSHES AND, IN ENDLESS, THE CAPITOL BANQUET.', 'EARN STARS FOR UPGRADES AND DECOR. NO ONE LOST AND NOTHING WASTED EARNS A MOCKINGJAY PERFECT.', 'HEROES JOIN AS THE STORY GOES ON, AND FIVE SECRET HEROES UNLOCK FROM MILESTONES.'] },
 ];
 function renderHow() {
@@ -2664,10 +2710,11 @@ function renderLevelStart() {
   pGrid(d.menu, 140, 34, (id, x, y, w) => { drawDishIcon(g, id, x, y + 2, false); drawChip(g, id, x + 12, y + 24); wrap(DISHES[id].name, w - 30).slice(0, 3).forEach((s, k) => text(g, s, x + 28, y + 2 + k * 10, DISHES[id].series ? C.ambL : C.off)); }, 6);
   pText('GOAL ' + d.goal + '   EXPERT ' + d.expert + '   BEST ' + (save.career.best[selLevel] || 0), C.amb);
   pText('ROOM, CROWD AND EVENTS ARE NEW EVERY RUN.', C.mute);
+  pText('NEED A HAND? TAP CALL (OR PRESS C) DURING ANY SHIFT TO BRING IN A FRIEND OF YOUR CHOICE FOR ' + (30 + (save.upgrades.phone ? 12 : 0)) + ' SECONDS. CALLS PER SHIFT: ' + (1 + (save.upgrades.radio ? 1 : 0)) + '.', C.purL);
   if (d.boss) {
     pText('BOSS SHIFT: ' + d.boss.who + ' ARRIVES WITH ' + d.boss.parties.length + (d.boss.parties.length > 1 ? ' PARTIES' : ' PARTY') + ' THAT ORDER ' + d.boss.parties.map(p => p.courses).join(' AND ') + ' COURSES. SERVE EVERY COURSE FOR A BIG BONUS. A WALKOUT COSTS 40 CREDITS.', C.gold);
-    pText('TAP CALL (OR PRESS C) TO BRING IN A FRIEND OF YOUR CHOICE FOR ' + (30 + (save.upgrades.phone ? 12 : 0)) + ' SECONDS. CALLS PER SHIFT: ' + (1 + (save.upgrades.radio ? 1 : 0)) + '.', C.purL);
   }
+  diffPicker();
   pText('CHOOSE YOUR HERO', C.dim);
   pGrid(HEROES, 200, 92, (h, x, y, w, ht) => heroCard(h, x, y, w, ht, selLevel, () => { selHero = h.id; save.settings.hero = h.id; writeSave(save); }));
   pButtons([{ label: 'BACK', on: () => { screen = 'board'; } }, { label: 'STORY', on: () => showStory(d.ch, () => { screen = 'levelstart'; }) }, { label: 'UPGRADES', on: () => { upgradeBack = 'levelstart'; screen = 'upgrades'; }, amber: true }, { label: 'START SHIFT', on: () => startSession(levelDef(selLevel), selHero), primary: true }], 28, 120);
@@ -2730,6 +2777,7 @@ function renderChallengeStart() {
   pText('MENU', C.dim);
   pGrid(d.menu, 140, 34, (id, x, y, w) => { drawDishIcon(g, id, x, y + 2, false); drawChip(g, id, x + 12, y + 24); wrap(DISHES[id].name, w - 30).slice(0, 3).forEach((s, k) => text(g, s, x + 28, y + 2 + k * 10, DISHES[id].series ? C.ambL : C.off)); }, 6);
   pText('GOAL ' + d.goal + '   EXPERT ' + d.expert + '   BEST ' + (save.challenge.best[c.id] || 0) + '   LENGTH ' + d.len + ' SECONDS', C.amb);
+  diffPicker();
   pText('CHOOSE YOUR HERO', C.dim);
   pGrid(HEROES, 200, 92, (h, x, y, w, ht) => heroCard(h, x, y, w, ht, -1, () => { selHero = h.id; save.settings.hero = h.id; writeSave(save); }));
   pButtons([{ label: 'BACK', on: () => { screen = 'challenges'; } }, { label: 'UPGRADES', on: () => { upgradeBack = 'chalstart'; screen = 'upgrades'; }, amber: true }, { label: 'START SHIFT', on: () => startSession(challengeDef(selChal), selHero), primary: true }], 28, 120);
@@ -2796,6 +2844,11 @@ function renderCookbook() {
   pButtons([{ label: 'BACK', on: () => { screen = 'title'; } }], 28);
   pageEnd();
 }
+function diffPicker() {
+  pText('DIFFICULTY', C.amb);
+  pButtons(Object.keys(DIFFS).map(k => ({ label: DIFFS[k].name, on: () => { save.settings.diff = k; writeSave(save); }, sel: save.settings.diff === k, z: 1 })), 26, 80);
+  pText(DIFF().desc + ' APPLIES TO THE NEXT SHIFT YOU START.', C.mute);
+}
 function renderSettings() {
   uiBegin(); backdrop(); pageBegin('settings', 520);
   pHeading('SETTINGS', C.off, 3);
@@ -2803,6 +2856,10 @@ function renderSettings() {
   pButtons(['low', 'medium', 'high'].map(v => ({ label: v.toUpperCase(), on: () => setGfx(v), sel: GFX === v, z: 1 })), 26, 100);
   pText({ low: 'LOW: NATIVE CSS RESOLUTION, NO DYNAMIC SHADOWS, SIMPLE LIGHTING AND MINIMAL PARTICLES. BEST FOR OLDER DEVICES.', medium: 'MEDIUM: THE STANDARD LOOK. SHARP ON HIGH-DPI SCREENS, CONTACT SHADOWS, LAMP LIGHTING, STEAM AND SPARKLES.', high: 'HIGH: THE WORLD RENDERS AT 2X INTERNALLY FOR SMOOTH SUB-PIXEL MOVEMENT, WITH SOFT SHADOWS, SMOOTH LAMP LIGHT, WARM HALOS AND GLOW, AND EXTRA STEAM AND SPARKLES.' }[GFX], C.dim);
   pText('CHANGES APPLY INSTANTLY, EVEN MID-SHIFT.', C.mute);
+  diffPicker();
+  pText('SCREEN SHAKE', C.amb);
+  pButtons([{ label: save.settings.shake ? 'SHAKE: ON' : 'SHAKE: OFF', on: () => { save.settings.shake = !save.settings.shake; writeSave(save); if (save.settings.shake) addShake(4, .3); }, z: 1 }], 26);
+  pText('A LITTLE CAMERA KICK WHEN BIG THINGS HAPPEN. TURN IT OFF IF IT BOTHERS YOU.', C.mute);
   pText('SOUND', C.amb);
   pButtons([{ label: muted ? 'SOUND: OFF' : 'SOUND: ON', on: () => setMuted(!muted), z: 1 }], 26);
   pButtons([{ label: 'BACK', on: () => { screen = settingsBack; if (settingsBack === 'play') paused = true; } }], 28);
@@ -2812,6 +2869,7 @@ function renderEndless() {
   uiBegin(); backdrop(); pageBegin('endless', 640);
   pHeading('ENDLESS DINNER SERVICE', C.off, 2);
   pText('DINNER NEVER ENDS AND GETS FASTER EVERY MINUTE. LOSE ' + STRIKES + ' DINERS AND THE RUN IS OVER. WATCH FOR THE CAPITOL BANQUET.', C.dim);
+  diffPicker();
   const narrow = PG.w < 300;
   pBlock(50 + 10 * 16, (x, y, w) => {
     R(g, x, y, w, 44 + 10 * 16, '#2b2a33'); text(g, 'TOP 10', x + 8, y + 6, C.pur, 2); y += 16;
@@ -2874,6 +2932,7 @@ function renderResultsPage() {
   }
   const d = S.def;
   pHeading(r.won ? 'SHIFT COMPLETE' : 'SHIFT FAILED', C.off, 3);
+  pText('DIFFICULTY: ' + DIFFS[S.diff].name, C.pur, 'c');
   pText(S.mode === 'challenge' ? 'CHALLENGE: ' + d.name : d.boss ? 'BOSS SHIFT: ' + d.boss.title : 'CHAPTER ' + (d.ch + 1) + ' - LEVEL ' + (d.l + 1), C.mute, 'c');
   pBlock(40, (x, y, w) => {
     for (let i = 0; i < 3; i++) { const t = S.resT - 1.4 - i * .35, on = i < r.stars && t > 0, pop = on && t < .15 ? -3 : 0; g.drawImage(on ? STAR_SPR : STAR_E, x + w / 2 - 50 + i * 34, y + 4 + pop); }
@@ -2918,13 +2977,13 @@ function uiBegin() { g = ctx; ctx.setTransform(view.uis * view.dpr, 0, 0, view.u
 function renderPlay(frozen) {
   ensureRoom(S.room);
   renderWorld(frozen);
-  ctx.setTransform(1, 0, 0, 1, 0, 0); blitWorld(view.wx, view.wy, W * view.ws, H * view.ws);
+  const so = shakeOff(); ctx.setTransform(1, 0, 0, 1, 0, 0); blitWorld(view.wx + so.x, view.wy + so.y, W * view.ws, H * view.ws);
   uiBegin(); drawHUD(); if (!frozen) drawOverlays();
 }
 
 // ---------------------------------------------------------------- update + render loop
 function update(dt) {
-  clock += dt;
+  clock += dt; if (SHK.t > 0) SHK.t -= dt;
   if (toasts.length) { toasts[0].t += dt; if (toasts[0].t > 2.4) toasts.shift(); }
   if (screen === 'play' && paused) return;
   updateParts(dt);
