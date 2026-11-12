@@ -902,7 +902,7 @@ function levelDef(li) {
   const ch = Math.floor(li / 4), l = li % 4, meal = li === 19 ? 'wedding' : MEAL_ORDER[li % 3];
   const menu = levelMenu(li, meal, ch);
   const diff = li / 19;
-  const goal = li === 19 ? 520 : Math.round((170 + li * 13 + (menu.length - 3) * 12) / 10) * 10;
+  const goal = li === 19 ? 500 : Math.round((170 + li * 12 + (menu.length - 3) * 10) / 10) * 10;
   return {
     mode: 'career', li, ch, l, meal, menu, goal, expert: Math.round(goal * 1.35 / 10) * 10, len: li === 19 ? 210 : 180, diff,
     waves: li === 19
@@ -1274,6 +1274,7 @@ function lampSpots(room) {
   return { counter, tables };
 }
 function buildLights(room) {
+  lightmap.ver = (lightmap.ver || 0) + 1;
   const L = lightmap.getContext('2d'), G = glowmap.getContext('2d');
   L.globalCompositeOperation = 'source-over'; G.clearRect(0, 0, W, H);
   R(L, 0, 0, W, H, room.dim ? 'rgb(150,148,160)' : room.decor ? 'rgb(176,168,170)' : 'rgb(176,176,186)');
@@ -1299,32 +1300,46 @@ function drawLamps(room) {
   ls.counter.forEach(x => { R(g, x, 24, 2, 18, '#3e3e3a'); g.drawImage(LAMP_SPR, x - 14, 40); });
   ls.tables.forEach(([x, y]) => { R(g, x, y - 26, 2, 28, '#3e3e3a'); g.drawImage(LAMP_SPR, x - 14, y); });
 }
+// High graphics: full-resolution lighting layers, rebuilt only when the room changes, blended 1:1 each frame
+const lightHi = mk(W * 2, H * 2), glowHi = mk(W * 2, H * 2); let lightHiVer = -1;
+function ensureHiLights() {
+  if (lightHiVer === lightmap.ver) return; lightHiVer = lightmap.ver;
+  const a = lightHi.getContext('2d'), b = glowHi.getContext('2d');
+  a.imageSmoothingEnabled = b.imageSmoothingEnabled = true;
+  a.clearRect(0, 0, W * 2, H * 2); a.drawImage(lightmap, 0, 0, W * 2, H * 2);
+  b.clearRect(0, 0, W * 2, H * 2); b.drawImage(glowmap, 0, 0, W * 2, H * 2);
+  b.globalCompositeOperation = 'lighter'; b.globalAlpha = .25; b.drawImage(glowmap, 0, 0, W * 2, H * 2); b.globalAlpha = 1; b.globalCompositeOperation = 'source-over';
+}
 function applyLighting(alarm) {
-  const hi = GFX === 'high';
-  if (hi) g.imageSmoothingEnabled = true;
-  g.globalCompositeOperation = 'multiply'; g.drawImage(lightmap, 0, 0);
-  if (GFX !== 'low') {
-    g.globalCompositeOperation = 'screen'; g.globalAlpha = .88 + Math.sin(clock * 7.3) * .04 + Math.sin(clock * 2.1) * .04; g.drawImage(glowmap, 0, 0);
-    if (hi) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = .22 + Math.sin(clock * 3.1) * .03; g.drawImage(glowmap, 0, 0); drawHalos(); }
+  const hi = GFX === 'high' && GS === 2, flick = .88 + Math.sin(clock * 7.3) * .04 + Math.sin(clock * 2.1) * .04;
+  if (hi) {
+    ensureHiLights(); g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'multiply'; g.drawImage(lightHi, 0, 0);
+    g.globalCompositeOperation = 'screen'; g.globalAlpha = flick; g.drawImage(glowHi, 0, 0);
+    g.restore(); drawHalos();
+  } else {
+    g.globalCompositeOperation = 'multiply'; g.drawImage(lightmap, 0, 0);
+    if (GFX !== 'low') { g.globalCompositeOperation = 'screen'; g.globalAlpha = flick; g.drawImage(glowmap, 0, 0); }
   }
   g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.imageSmoothingEnabled = false;
   if (alarm) { const a = (Math.sin(clock * 8) * .5 + .5) * .16; g.fillStyle = 'rgba(214,70,60,' + a.toFixed(3) + ')'; g.fillRect(0, 24, W, 436); }
 }
 function shadowAt(x, y, rx, ry, a = .32) {
   if (GFX === 'low') return;
-  if (GFX === 'high') { // soft falloff shadow
-    g.save(); g.translate(x, y); g.scale(1, ry / rx);
-    const gr = g.createRadialGradient(0, 0, 0, 0, 0, rx * 1.3); gr.addColorStop(0, 'rgba(30,28,26,' + (a * 1.3).toFixed(3) + ')'); gr.addColorStop(.55, 'rgba(30,28,26,' + (a * .85).toFixed(3) + ')'); gr.addColorStop(1, 'rgba(30,28,26,0)');
-    g.fillStyle = gr; g.beginPath(); g.arc(0, 0, rx * 1.3, 0, 7); g.fill(); g.restore(); return;
+  if (GFX === 'high') { // soft falloff shadow from a cached sprite
+    g.imageSmoothingEnabled = true; g.globalAlpha = Math.min(1, a / .32); g.drawImage(SOFT_SHADOW, x - rx * 1.3, y - ry * 1.3, rx * 2.6, ry * 2.6); g.globalAlpha = 1; g.imageSmoothingEnabled = false; return;
   }
   g.fillStyle = 'rgba(30,28,26,' + a + ')'; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill();
 }
+const SOFT_SHADOW = (() => { const c = mk(64, 64), x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(30,28,26,.42)'); gr.addColorStop(.55, 'rgba(30,28,26,.27)'); gr.addColorStop(1, 'rgba(30,28,26,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return c; })();
+const HALO = (() => { const c = mk(64, 64), x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,200,120,.28)'); gr.addColorStop(1, 'rgba(255,200,120,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return c; })();
 // warm halos around every lamp and the stove (High only)
 function drawHalos() {
   const room = S ? S.room : titleRoom; if (!room) return;
   const ls = lampSpots(room), pts = ls.counter.map(x => [x, 52, 30]).concat(ls.tables.map(([x, y]) => [x, y + 12, 30])).concat([[611, 108, 26]]);
-  g.globalCompositeOperation = 'lighter';
-  pts.forEach(([x, y, r]) => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,200,120,.28)'); gr.addColorStop(1, 'rgba(255,200,120,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); });
+  g.globalCompositeOperation = 'lighter'; g.imageSmoothingEnabled = true;
+  pts.forEach(([x, y, r]) => g.drawImage(HALO, x - r, y - r, r * 2, r * 2));
+  g.imageSmoothingEnabled = false;
 }
 
 // ---------------------------------------------------------------- session
@@ -1736,6 +1751,11 @@ function updateHeroPowers(dt) {
         if (!gs.leaving) {
           const tb = S.tables[gs.ti];
           if (tb.state === 'ordering' && tb.dish === gs.dish && tb.need > 0) { serveOne(tb, true); chainAction('serve', tb.cx, tb.cy - 56); sfx.honk(); }
+          else { // target already served or gone: find another table that wants this dish, else hand the portion back
+            const alt = S.tables.find(t => t.state === 'ordering' && t.dish === gs.dish && t.need > 0);
+            if (alt && !gs.redirected) { gs.redirected = true; gs.ti = alt.i; gs.path = findPath(S.room.grid, gs.x, gs.y, alt.cx, alt.cy + 38); return; }
+            const st = S.stations.find(s2 => s2.dish === gs.dish); if (st) st.portions = Math.min(st.max, st.portions + 1);
+          }
           gs.dish = null; gs.leaving = true; gs.path = findPath(S.room.grid, gs.x, gs.y, 24, DOOR_Y); gs.path.push({ x: -24, y: DOOR_Y });
         } else S.goose = null;
       }
@@ -1818,7 +1838,7 @@ function layout() {
   const fit = Math.min(cssW / 640, cssH / 480);
   view.uis = Math.max(1.5, Math.floor(fit * 4) / 4);
   view.UIW = cssW / view.uis; view.UIH = cssH / view.uis;
-  view.topH = hudRows().length * 26 + 2; view.botH = 18;
+  view.topH = hudRows().length * 26 + 2; view.botH = view.UIH < 200 || view.UIW < 300 ? 0 : 18;
   const top = view.topH * view.uis, aw = cssW, ah = Math.max(40, cssH - (view.topH + view.botH) * view.uis);
   view.ws = Math.min(aw / W, ah / H); view.wx = (aw - W * view.ws) / 2; view.wy = top + (ah - H * view.ws) / 2;
 }
@@ -1950,7 +1970,7 @@ function pageEnd() {
   if (PG.st.max > 0) {
     const tx = view.UIW - 6, th = view.UIH * view.UIH / content, ty = (view.UIH - th) * PG.st.y / PG.st.max;
     R(g, tx, 0, 6, view.UIH, 'rgba(20,20,18,.6)'); R(g, tx + 1, ty, 4, th, C.purL);
-    if (PG.st.y < PG.st.max - 2 && Math.floor(clock * 2) % 2) text(g, 'SCROLL', view.UIW - 46, view.UIH - 12, C.purL, 1);
+    if (PG.st.y < PG.st.max - 2 && Math.floor(clock * 2) % 2) { R(g, tx - 1, view.UIH - 9, 8, 2, C.amb); R(g, tx + 1, view.UIH - 7, 4, 2, C.amb); R(g, tx + 2, view.UIH - 5, 2, 2, C.amb); }
   }
 }
 const pVis = (y, h) => y + h > 0 && y < view.UIH;
@@ -1965,6 +1985,10 @@ function pGrid(items, cw, ch, draw, gap = 8) {
   const cols = Math.max(1, Math.floor((PG.w + gap) / (cw + gap))), w = (PG.w - gap * (cols - 1)) / cols;
   items.forEach((it, i) => { const x = PG.x + (i % cols) * (w + gap), y = PG.y + Math.floor(i / cols) * (ch + gap); if (pVis(y, ch)) draw(it, x, y, w, ch, i); });
   PG.y += Math.ceil(items.length / cols) * (ch + gap);
+}
+function pKV(k, v, col = C.off, vz = 1, kcol = C.dim) {
+  v = String(v); const one = textW(k) + textW(v, vz) + 14 <= PG.w, hgt = one ? Math.max(15, 7 * vz + 6) : 11 + 7 * vz + 6;
+  pBlock(hgt, (x, y, w) => { text(g, k, x, y + 2, kcol); text(g, v, x + w, one ? y + 2 - (vz - 1) * 4 : y + 12, col, vz, 'r'); R(g, x, y + hgt - 3, w, 1, C.panel3); });
 }
 function pBlock(h, draw) { if (pVis(PG.y, h)) draw(PG.x, PG.y, PG.w); PG.y += h; }
 function card(x, y, w, h, border = C.out, fill = '#3d3c38') { R(g, x - 2, y - 2, w + 4, h + 4, border); R(g, x, y, w, h, fill); }
@@ -2166,12 +2190,13 @@ function blitWorld(x, y, w, h) { ctx.imageSmoothingEnabled = false; ctx.drawImag
 
 // ---------------------------------------------------------------- HUD (screen space, wraps into rows on narrow windows)
 function hudItems() {
+  if (view.UIW < 300) { const cw = Math.max(70, view.UIW - 8 - 56); return [{ k: 'clock', w: 50 }, { k: 'credits', w: cw }, { k: 'hands', w: 64 }, { k: 'pause', w: 28 }, { k: 'mute', w: 28 }]; }
   if (view.UIW < 560) return [{ k: 'clock', w: 50 }, { k: 'wave', w: 50 }, { k: 'credits', w: 150 }, { k: 'hands', w: 64 }, { k: 'stats', w: 84 }, { k: 'pause', w: 28 }, { k: 'mute', w: 28 }];
   return [{ k: 'clock', w: 58 }, { k: 'label', w: 52 }, { k: 'wave', w: 66 }, { k: 'credits', w: 196 }, { k: 'hands', w: 64 }, { k: 'stats', w: 92 }, { k: 'pause', w: 28 }, { k: 'mute', w: 28 }];
 }
 function hudRows() {
   const rows = [[]], maxW = view.UIW - 8; let x = 0;
-  for (const it of hudItems()) { if (x + it.w > maxW && rows[rows.length - 1].length) { rows.push([]); x = 0; } rows[rows.length - 1].push(it); x += it.w + 6; }
+  for (const it0 of hudItems()) { const it = Object.assign({}, it0, { w: Math.min(it0.w, maxW) }); if (x + it.w > maxW && rows[rows.length - 1].length) { rows.push([]); x = 0; } rows[rows.length - 1].push(it); x += it.w + 6; }
   return rows;
 }
 function drawHUD() {
@@ -2201,6 +2226,7 @@ function drawHUD() {
     R(g, x - 2, y, w + 4, 18, C.out); R(g, x, y + 2, w, 14, 'rgba(36,36,34,.95)'); text(g, s, x + 6, y + 6, col);
   }
   // schedule band
+  if (!view.botH) return;
   const by = view.UIH - view.botH;
   R(g, 0, by, view.UIW, view.botH, 'rgba(36,36,34,.97)'); R(g, 0, by, view.UIW, 2, C.metalD);
   g.drawImage(TATTOO_SPR[0], 4, by + 4);
@@ -2269,7 +2295,8 @@ function drawOverlays() {
     g.globalAlpha = clamp(a, 0, 1);
     let z = 2; while (z > 1 && textW(b.a, z) > view.UIW - 40) z--;
     const sub = wrap(b.b, view.UIW - 50), w = Math.min(view.UIW - 20, Math.max(textW(b.a, z), ...sub.map(l => textW(l))) + 30), hgt = 7 * z + 16 + sub.length * 11;
-    const y = (view.wy / view.uis) + (H * view.ws / view.uis) * .55 - hgt / 2;
+    const strips = view.topH + 3 + (S.chain.n >= 1 && S.chain.kind ? 20 : 0) + (S.ev ? 22 : 0);
+    const y = Math.max(strips + 2, (view.wy / view.uis) + (H * view.ws / view.uis) * .55 - hgt / 2);
     panel(view.UIW / 2 - w / 2, y, w, hgt); text(g, b.a, view.UIW / 2, y + 7, C.off, z, 'c', C.out);
     sub.forEach((l, i) => text(g, l, view.UIW / 2, y + 7 * z + 12 + i * 11, C.amb, 1, 'c'));
     g.globalAlpha = 1;
@@ -2288,7 +2315,7 @@ function renderTitle() {
   g = worldCtx; g.setTransform(GS, 0, 0, GS, 0, 0); g.imageSmoothingEnabled = false; g.clearRect(0, 0, W, H);
   const ents = [{ y: titleK.y, f: () => drawChar(heroLook('katniss'), titleK.x, titleK.y, titleK.dir, titleK.t, titleK.moving), shadow: [titleK.x, titleK.y, 13, 4.5] }];
   titleRoom.tables.forEach(t => ents.push({ y: t.cy + 20, f: () => { g.drawImage(TABLE_SPR[t.col], t.cx - 48, t.cy - 22); if (decorOn('table')) paintTableCloth(g, decorOn('table'), t.cx, t.cy); if (decorOn('center')) g.drawImage(CENTER_SPR[decorOn('center')], t.cx - 9, t.cy - 24); }, shadow: [t.cx, t.cy + 22, 50, 7, .35] }));
-  const keep = S; S = null; drawScene(titleRoom.stations, titleSae, ents, titleRoom, false); S = keep;
+  const keep = S; S = null; try { drawScene(titleRoom.stations, titleSae, ents, titleRoom, false); } finally { S = keep; }
   const sc = Math.max(view.cssW / W, view.cssH / H); ctx.setTransform(1, 0, 0, 1, 0, 0); blitWorld((view.cssW - W * sc) / 2, (view.cssH - H * sc) / 2, W * sc, H * sc);
   uiBegin();
   R(g, 0, 0, view.UIW, view.UIH, 'rgba(28,28,26,.5)');
@@ -2304,16 +2331,15 @@ function renderTitle() {
   pButtons([{ label: 'EXPORT SAVE', on: openExport, z: 1 }, { label: 'IMPORT SAVE', on: openImport, z: 1 }], 22, 110);
   pSpace(4);
   const e = save.endless, stats = [['BEST ENDLESS SCORE', e.bestScore], ['MOST SERVED IN ONE RUN', e.mostServed], ['BEST CHAIN EVER', Math.max(e.bestChain, save.stats.bestChainEver)], ['MOCKINGJAY PERFECTS', save.stats.perfects], ['COOKBOOK CARDS', Object.keys(save.cookbook).length + '/' + Object.keys(DISHES).length]];
-  pBlock(26 + stats.length * 12, (x, y, w) => {
-    R(g, x, y, w, 22 + stats.length * 12, '#3a3935'); R(g, x, y, 4, 22 + stats.length * 12, C.pur);
-    g.drawImage(STAR_SM, x + 10, y + 4); text(g, totalStars() + '/60 STARS', x + 28, y + 8, C.amb);
-    text(g, 'LEVELS ' + Math.min(20, save.career.unlocked) + '/20', x + w - 8, y + 8, C.dim, 1, 'r');
-    stats.forEach(([k, v], i) => { text(g, k, x + 10, y + 22 + i * 12, C.mute); text(g, String(v), x + w - 8, y + 22 + i * 12, C.off, 1, 'r'); });
-  });
+  pBlock(22, (x, y, w) => { R(g, x, y, w, 18, '#3a3935'); R(g, x, y, 4, 18, C.pur); g.drawImage(STAR_SM, x + 10, y + 2); text(g, totalStars() + '/60 STARS', x + 28, y + 6, C.amb); if (w > 200) text(g, 'LEVELS ' + Math.min(20, save.career.unlocked) + '/20', x + w - 8, y + 6, C.dim, 1, 'r'); });
+  if (PG.w <= 200) pKV('LEVELS', Math.min(20, save.career.unlocked) + '/20', C.dim);
+  stats.forEach(([k, v]) => pKV(k, v, C.off, 1, C.mute));
   if (!storageOK) pText('BROWSER STORAGE BLOCKED - USE EXPORT SAVE TO KEEP PROGRESS', C.amb, 'c');
+  const corner = PG.x + PG.w + 12 < view.UIW - 34;
+  if (!corner) pButtons([{ label: muted ? 'SOUND: OFF' : 'SOUND: ON', on: () => setMuted(!muted), z: 1 }], 24);
   pText('AN UNOFFICIAL FAN GAME', C.mute, 'c');
   pageEnd();
-  muteButton(view.UIW - 34, 6);
+  if (corner) muteButton(view.UIW - 34, 6);
 }
 const HOW = [
   { t: 'SEATING', lines: ['DINERS WAIT BY THE DOOR. TAP A DINER, THEN TAP AN EMPTY TABLE.', 'THE COLOR ON THEIR SCHEDULE ICON MATCHES A TABLE COLOR. MATCH THEM FOR BONUS CREDITS.', 'HEARTS SHOW PATIENCE. AT ZERO THEY LEAVE HUNGRY. SOLDIERS, MEDICS, REFUGEES, KIDS AND COMMANDERS ALL WAIT DIFFERENTLY.'] },
@@ -2342,7 +2368,7 @@ function renderBoard() {
   pBlock(18, (x, y, w) => { g.drawImage(SUPPLY_SPR, x, y); text(g, save.supply + ' SUPPLY', x + 20, y + 4, C.amb); g.drawImage(STAR_SM, x + w - 70, y); text(g, totalStars() + '/60', x + w - 52, y + 4, C.amb); });
   CHAPTERS.forEach((chp, ci) => {
     const open = save.career.unlocked >= ci * 4;
-    pBlock(18, (x, y) => { R(g, x, y + 12, PG.w, 1, C.purDD); text(g, 'CHAPTER ' + (ci + 1) + ': ' + chp.title, x, y + 2, open ? C.purL : C.purDD); });
+    pText('CHAPTER ' + (ci + 1) + ': ' + chp.title, open ? C.purL : C.purDD);
     pGrid([0, 1, 2, 3], 132, 60, (l, x, y, w, h) => {
       const li = ci * 4 + l, unlocked = li <= save.career.unlocked && li < 20, d = levelDef(li);
       const hov = hover && hover.ui.x >= x && hover.ui.x < x + w && hover.ui.y >= y && hover.ui.y < y + h;
@@ -2386,10 +2412,10 @@ function heroCard(h, x, y, w, ht, li, onPick) {
   if (hidden) text(g, '?', x + 28, y + 30, C.purL, 3, 'c', C.out);
   else if (!ok) { g.fillStyle = 'rgba(28,28,26,.6)'; g.fillRect(x + 4, y + 6, 48, 70); g.drawImage(LOCK_SPR, x + 20, y + 32); }
   const tx = x + 58, tw = w - 62;
-  let z = 2; while (z > 1 && textW(hidden ? '???' : h.name, z) > tw) z--;
-  text(g, hidden ? '???' : h.name, tx, y + 8, ok ? C.off : C.mute, z);
-  const desc = hidden ? 'SECRET: ' + h.hint : h.power;
-  wrap(desc, tw).slice(0, 4).forEach((s, k) => text(g, s, tx, y + 26 + k * 10, hidden ? C.purL : ok ? C.dim : C.mute));
+  const nm = hidden ? '???' : h.name; let z = 2; while (z > 1 && textW(nm, z) > tw) z--;
+  const nl = z === 1 ? wrap(nm, tw).slice(0, 2) : [nm]; nl.forEach((s, k) => text(g, s, tx, y + 8 + k * 10, ok ? C.off : C.mute, z));
+  const dy = z === 2 ? 26 : 10 + nl.length * 10, desc = hidden ? 'SECRET: ' + h.hint : h.power;
+  wrap(desc, tw).slice(0, Math.max(1, Math.floor((ht - dy - 14) / 10))).forEach((s, k) => text(g, s, tx, y + dy + k * 10, hidden ? C.purL : ok ? C.dim : C.mute));
   if (!ok && !hidden) text(g, h.only !== undefined ? 'CHAPTER 5 ONLY' : 'JOINS IN CHAPTER ' + (h.ch + 1), tx, y + ht - 12, C.amb);
   else if (sel) text(g, 'SELECTED', tx, y + ht - 12, C.amb);
   tapArea(x, y, w, ht, () => { sfx.select(); onPick(); }, !ok);
@@ -2417,9 +2443,9 @@ function renderUpgrades() {
   pGrid(UPGRADES, 280, 96, (u, x, y, w, h) => {
     const own = !!save.upgrades[u.id]; card(x, y, w, h, own ? C.pur : C.out);
     const ic = iconSprite(u.id), sc = Math.min(2, 60 / Math.max(ic.width, ic.height)); g.drawImage(ic, 0, 0, ic.width, ic.height, x + 6 + (60 - ic.width * sc) / 2, y + 8 + (60 - ic.height * sc) / 2, ic.width * sc, ic.height * sc);
-    text(g, u.name, x + 72, y + 8, C.off); wrap(u.desc, w - 80).forEach((s, k) => text(g, s, x + 72, y + 22 + k * 10, C.dim));
+    const un = wrap(u.name, w - 80); un.forEach((s, k) => text(g, s, x + 72, y + 8 + k * 10, C.off)); wrap(u.desc, w - 80).slice(0, 4 - un.length).forEach((s, k) => text(g, s, x + 72, y + 12 + un.length * 10 + k * 10, C.dim));
     if (own) text(g, 'OWNED', x + 72, y + h - 22, C.purL, 2);
-    else button(x + 72, y + h - 30, Math.min(130, w - 80), 24, 'BUY ' + u.cost, () => { if (save.supply >= u.cost) { save.supply -= u.cost; save.upgrades[u.id] = true; writeSave(save); sfx.buy(); showToast(u.name + ' INSTALLED'); paintedRoom = null; } }, { disabled: save.supply < u.cost, amber: save.supply >= u.cost, z: 1 });
+    else button(x + 72, y + h - 30, Math.min(130, w - 80), 24, 'BUY ' + u.cost, () => { if (!save.upgrades[u.id] && save.supply >= u.cost) { save.supply -= u.cost; save.upgrades[u.id] = true; writeSave(save); sfx.buy(); showToast(u.name + ' INSTALLED'); paintedRoom = null; } }, { disabled: save.supply < u.cost, amber: save.supply >= u.cost, z: 1 });
   });
   pButtons([{ label: 'BACK', on: () => { screen = upgradeBack; } }], 28);
   pageEnd();
@@ -2445,9 +2471,9 @@ function renderDecor() {
     card(x, y, w, h, on ? C.amb : own ? C.pur : C.out);
     const pv = decorPreview(it), sc = Math.min((w - 12) / pv.width, 48 / pv.height, 2);
     g.drawImage(pv, 0, 0, pv.width, pv.height, x + 6, y + 6, pv.width * sc, pv.height * sc);
-    text(g, it.name, x + 6, y + 58, C.off); wrap(it.desc, w - 12).slice(0, 2).forEach((s, k) => text(g, s, x + 6, y + 70 + k * 10, C.dim));
+    const nn = wrap(it.name, w - 12).slice(0, 2); nn.forEach((s, k) => text(g, s, x + 6, y + 58 + k * 10, C.off)); wrap(it.desc, w - 12).slice(0, 3 - nn.length).forEach((s, k) => text(g, s, x + 6, y + 60 + nn.length * 10 + k * 10, C.dim));
     const bw = Math.min(140, w - 12);
-    if (!own) button(x + 6, y + h - 26, bw, 22, 'BUY ' + it.cost, () => { if (save.supply >= it.cost) { save.supply -= it.cost; save.decor.owned.push(it.id); save.decor.equipped[it.cat] = it.id; writeSave(save); sfx.buy(); showToast(it.name + ' ADDED TO THE HALL'); paintedRoom = null; } }, { disabled: save.supply < it.cost, amber: save.supply >= it.cost, z: 1 });
+    if (!own) button(x + 6, y + h - 26, bw, 22, 'BUY ' + it.cost, () => { if (!save.decor.owned.includes(it.id) && save.supply >= it.cost) { save.supply -= it.cost; save.decor.owned.push(it.id); save.decor.equipped[it.cat] = it.id; writeSave(save); sfx.buy(); showToast(it.name + ' ADDED TO THE HALL'); paintedRoom = null; } }, { disabled: save.supply < it.cost, amber: save.supply >= it.cost, z: 1 });
     else button(x + 6, y + h - 26, bw, 22, on ? 'REMOVE' : 'USE', () => { save.decor.equipped[it.cat] = on ? null : it.id; writeSave(save); paintedRoom = null; }, { primary: !on, z: 1 });
   });
   pButtons([{ label: 'BACK', on: () => { screen = 'title'; } }], 28);
@@ -2463,8 +2489,8 @@ function renderCookbook() {
     card(x, y, w, h, has ? (d.series ? C.ambD : C.out) : C.out, has ? '#3d3c38' : '#2c2b28');
     if (has) { g.drawImage(DISH_SPR[id], 0, 0, 24, 20, x + 6, y + 8, 36, 30); drawChip(g, id, x + 24, y + 42); }
     else { g.drawImage(silhouette(DISH_SPR[id], '#151413'), 0, 0, 24, 20, x + 6, y + 8, 36, 30); text(g, '?', x + 24, y + 16, C.purL, 2, 'c'); }
-    text(g, has ? d.name : '???', x + 48, y + 6, has ? C.off : C.mute);
-    wrap(has ? d.note : (d.series ? 'A DISH FROM ACROSS THE SERIES.' : 'A DISTRICT 13 RATION.'), w - 54).slice(0, 5).forEach((s, k) => text(g, s, x + 48, y + 18 + k * 10, has ? C.dim : C.mute));
+    const dn = wrap(has ? d.name : '???', w - 54).slice(0, 2); dn.forEach((s, k) => text(g, s, x + 48, y + 6 + k * 10, has ? C.off : C.mute));
+    wrap(has ? d.note : (d.series ? 'A DISH FROM ACROSS THE SERIES.' : 'A DISTRICT 13 RATION.'), w - 54).slice(0, 6 - dn.length).forEach((s, k) => text(g, s, x + 48, y + 8 + dn.length * 10 + k * 10, has ? C.dim : C.mute));
     if (has) text3(g, d.value + ' CR  PREP ' + d.prep + 'S', x + 6, y + h - 9, C.mute);
   });
   pButtons([{ label: 'BACK', on: () => { screen = 'title'; } }], 28);
@@ -2487,8 +2513,8 @@ function renderEndless() {
   pHeading('ENDLESS DINNER SERVICE', C.off, 2);
   pText('DINNER NEVER ENDS AND GETS FASTER EVERY MINUTE. LOSE ' + STRIKES + ' DINERS AND THE RUN IS OVER. WATCH FOR THE CAPITOL BANQUET.', C.dim);
   const narrow = PG.w < 300;
-  pBlock(36 + 10 * 16, (x, y, w) => {
-    R(g, x, y, w, 30 + 10 * 16, '#2b2a33'); text(g, 'TOP 10', x + 8, y + 6, C.pur, 2);
+  pBlock(50 + 10 * 16, (x, y, w) => {
+    R(g, x, y, w, 44 + 10 * 16, '#2b2a33'); text(g, 'TOP 10', x + 8, y + 6, C.pur, 2); y += 16;
     const cols = narrow ? [['NAME', 30], ['SCORE', w - 10]] : [['NAME', 30], ['SCORE', w * .45], ['SERVED', w * .65], ['CHAIN', w * .82], ['MIN', w - 10]];
     cols.forEach(([n, cx], i) => text(g, n, x + cx, y + 6, C.mute, 1, i ? 'r' : null));
     const b = save.endless.board;
@@ -2509,6 +2535,7 @@ function renderEndless() {
   pageEnd();
 }
 function submitInitials() {
+  if (screen !== 'initials' || !S || !S.result) return; // ignore repeated Enter / double taps
   const r = S.result, row = { i: initials.join(''), s: r.score, sv: r.served, ch: r.chain, m: r.minutes };
   const b = save.endless.board; b.push(row); b.sort((a, c) => c.s - a.s); save.endless.board = b.slice(0, 10);
   boardHighlight = save.endless.board.indexOf(row); writeSave(save); sfx.buy(); screen = 'endless';
@@ -2517,11 +2544,12 @@ function renderInitials() {
   uiBegin(); backdrop(); pageBegin('init', 360);
   pHeading('NEW HIGH SCORE', C.amb, 2); pHeading(S.result.score + ' CREDITS', C.off, 2); pText('ENTER YOUR INITIALS', C.dim, 'c');
   pBlock(124, (x, y, w) => {
+    const col = Math.min(60, w / 3), bw = Math.min(48, col - 6);
     for (let i = 0; i < 3; i++) {
-      const cx = x + w / 2 - 84 + i * 60;
-      button(cx, y, 48, 28, '+', () => { initials[i] = String.fromCharCode((initials[i].charCodeAt(0) - 65 + 1) % 26 + 65); initPos = i; });
-      R(g, cx - 2, y + 34, 52, 52, initPos === i ? C.amb : C.out); R(g, cx, y + 36, 48, 48, '#3d3c38'); text(g, initials[i], cx + 24, y + 46, C.off, 4, 'c');
-      button(cx, y + 92, 48, 28, '-', () => { initials[i] = String.fromCharCode((initials[i].charCodeAt(0) - 65 + 25) % 26 + 65); initPos = i; });
+      const cx = x + w / 2 - col * 1.5 + i * col + (col - bw) / 2;
+      button(cx, y, bw, 28, '+', () => { initials[i] = String.fromCharCode((initials[i].charCodeAt(0) - 65 + 1) % 26 + 65); initPos = i; });
+      R(g, cx - 2, y + 34, bw + 4, 52, initPos === i ? C.amb : C.out); R(g, cx, y + 36, bw, 48, '#3d3c38'); text(g, initials[i], cx + bw / 2, y + 46, C.off, bw >= 30 ? 4 : 3, 'c');
+      button(cx, y + 92, bw, 28, '-', () => { initials[i] = String.fromCharCode((initials[i].charCodeAt(0) - 65 + 25) % 26 + 65); initPos = i; });
     }
   });
   pSpace(8); pButtons([{ label: 'SAVE SCORE', on: submitInitials, primary: true }], 30);
@@ -2537,7 +2565,7 @@ function renderResultsPage() {
   if (S.mode === 'endless') {
     pHeading('RUN OVER', C.off, 3);
     pText('DINNER SERVICE LASTED ' + Math.floor(r.secs / 60) + ' MIN ' + (r.secs % 60) + ' SEC', C.dim, 'c');
-    [['SCORE', r.score, C.amb], ['DINERS SERVED', r.served, C.off], ['BEST CHAIN', r.chain, C.off], ['MINUTES SURVIVED', r.minutes, C.off], ['YOUR BEST', save.endless.bestScore, C.purL]].forEach(([k, v, col]) => pBlock(20, (x, y, w) => { text(g, k, x, y + 4, C.dim); text(g, String(v), x + w, y, col, 2, 'r'); R(g, x, y + 17, w, 1, C.panel3); }));
+    [['SCORE', r.score, C.amb], ['DINERS SERVED', r.served, C.off], ['BEST CHAIN', r.chain, C.off], ['MINUTES SURVIVED', r.minutes, C.off], ['YOUR BEST', save.endless.bestScore, C.purL]].forEach(([k, v, col]) => pKV(k, v, col, 2));
     extra.forEach(([s, c]) => pText(s, c, 'c'));
     if (r.qualifies) pButtons([{ label: 'ENTER INITIALS', on: () => { initials = ['A', 'A', 'A']; initPos = 0; screen = 'initials'; }, primary: true }], 30);
     else pButtons([{ label: 'PLAY AGAIN', on: () => startSession(endlessDef(), S.hero), primary: true }], 30);
@@ -2556,7 +2584,7 @@ function renderResultsPage() {
   pBlock(20, (x, y, w) => { R(g, x, y, w, 16, perf ? C.purD : r.won ? C.purDD : '#47463f'); text(g, perf ? 'MOCKINGJAY PERFECT' : r.won ? 'GOAL MET' : 'GOAL MISSED', x + w / 2, y + 5, perf ? C.off : r.won ? C.purL : C.dim, 1, 'c'); });
   [['CREDITS EARNED', S.credits, C.amb], ['GOAL / EXPERT', d.goal + ' / ' + d.expert, C.off], ['DINERS SERVED', S.served, C.off], ['DINERS LOST', S.lost, S.lost ? C.purL : C.off],
     ['FOOD WASTED', S.wasted + (S.wasted ? ' (-' + S.wasted * WASTE_COST + ')' : ''), S.wasted ? C.purL : C.off], ['MATCHES / BEST CHAIN', S.matches + ' / X' + Math.min(3, S.bestChain), C.off],
-    ['EVENT BONUS', S.eventBonus, C.off], ['SUPPLY EARNED', '+' + r.supply, C.amb]].forEach(([k, v, col]) => pBlock(15, (x, y, w) => { text(g, k, x, y + 2, C.dim); text(g, String(v), x + w, y + 2, col, 1, 'r'); R(g, x, y + 12, w, 1, C.panel3); }));
+    ['EVENT BONUS', S.eventBonus, C.off], ['SUPPLY EARNED', '+' + r.supply, C.amb]].forEach(([k, v, col]) => pKV(k, v, col));
   if (r.newHeroes.length) extra.unshift(['NEW HERO' + (r.newHeroes.length > 1 ? 'ES' : '') + ': ' + r.newHeroes.map(h => h.toUpperCase()).join(' AND '), C.amb]);
   extra.forEach(([s, c]) => pText(s, c, 'c'));
   pText(storageOK ? 'PROGRESS SAVED' : 'STORAGE BLOCKED - EXPORT TO KEEP PROGRESS', storageOK ? C.pur : C.amb, 'c');
@@ -2612,7 +2640,7 @@ function update(dt) {
 }
 function render() {
   layout();
-  buttons = []; curPage = null;
+  buttons = []; curPage = null; PG = null;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#1b1b19'; ctx.fillRect(0, 0, cv.width, cv.height);
   if (screen === 'title') renderTitle();
   else if (screen === 'howto') renderHow();
@@ -2645,7 +2673,7 @@ requestAnimationFrame(frame);
 window.PP = {
   get screen() { return screen; }, set screen(v) { screen = v; }, get S() { return S; }, get save() { return save; }, get buttons() { return buttons; }, get view() { return view; }, get gfx() { return GFX; },
   tapWorld: (x, y) => { if (screen === 'play' && !paused) playTap(x, y); }, tapUI: (x, y) => { const b = hitButton({ x, y }); if (b && !b.disabled) { b.on(); return true; } return false; },
-  levelDef, startSession, endlessDef, openLevel, setGfx, checkSecrets, scrolls,
+  levelDef, startSession, endlessDef, openLevel, setGfx, checkSecrets, scrolls, heroUnlocked, endSession: () => endSession(), startEvent: k => startEvent(k), get toasts() { return toasts; }, get PG() { return PG; }, get selHero() { return selHero; }, get paused() { return paused; },
   setSave: s => { save = normalizeSave(s); checkSecrets(save); writeSave(save); paintedRoom = null; },
 };
 window.MJD = window.PP;
