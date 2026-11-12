@@ -1360,7 +1360,7 @@ function startSession(def, heroId) {
     def, mode: def.mode, room, hero: heroId, up, t: 0, credits: 0, served: 0, lost: 0, wasted: 0, matches: 0, bestChain: 0, eventBonus: 0,
     groups: [], queue: [], selected: null, nextId: 1, spawnT: 1.5, wave: -1, lastCall: false, ended: false, emptyT: 0,
     chain: { kind: null, n: 0, pulse: 0 }, weights, mix, cap: up.tray ? 2 : 1,
-    tables: room.tables.map((t, i) => ({ i, cx: t.cx, cy: t.cy, col: t.col, state: 'empty', group: null, dish: null, need: 0, served: 0, timer: 0, trayN: 0, flash: 0, watered: false, caked: false })),
+    tables: room.tables.map((t, i) => ({ i, cx: t.cx, cy: t.cy, col: t.col, state: 'empty', group: null, orders: [], got: [], need: 0, served: 0, timer: 0, flash: 0, watered: false, caked: false })),
     stations: room.menu.map((d, i) => ({ i, dish: d, x: room.xs[i], portions: d === null ? 0 : d === 'cake' ? 6 : PORTIONS, max: d === null ? 8 : d === 'cake' ? 6 : PORTIONS, flash: 0, banquet: d === null })),
     songCD: 10, goose: null, gooseCD: 14, snowUsed: false, banquetOn: false, newCards: [],
     K: { x: (sp % GC) * CS + 8, y: ((sp / GC) | 0) * CS + 8, dir: 0, path: [], queue: [], cur: null, busy: 0, hands: [], t: 0, moving: false },
@@ -1438,7 +1438,7 @@ function angryLeave(grp) {
   const qi = S.queue.indexOf(grp); if (qi >= 0) { S.queue.splice(qi, 1); assignSpots(); }
   if (grp.table >= 0) {
     const tb = S.tables[grp.table];
-    if (tb.state === 'done' || tb.served > 0) { tb.trayN = Math.max(1, tb.served || grp.size); tb.state = 'tray'; } else tb.state = 'empty';
+    if (tb.state === 'done' || tb.served > 0) { if (tb.state === 'done') tb.got = tb.orders.map(() => true); tb.state = 'tray'; } else tb.state = 'empty';
     tb.group = null; grp.table = -1;
   }
   if (S.selected === grp) S.selected = null;
@@ -1454,17 +1454,29 @@ function drain(grp, amt) {
   if (grp.patience <= 0) { angryLeave(grp); return; }
   if (Math.ceil(grp.patience) < before) { grp.shake = .45; grp.flashT = .5; grp.flashI = before - 1; if (grp.patience < 2) sfx.tick(); }
 }
-function chooseDish(size) {
+// dishes a seated table is still waiting on, and the first seat waiting on dish d
+const remaining = tb => tb.orders.filter((d, i) => !tb.got[i]);
+const seatFor = (tb, d) => tb.orders.findIndex((o, i) => o === d && !tb.got[i]);
+function chooseOrders(size) {
+  const first = chooseDish(1, []), orders = [first];
+  if (size > 1) {
+    // pairs often want different things; sometimes they agree on the same dish
+    orders.push(Math.random() < .3 ? first : chooseDish(1, orders, first) || first);
+  }
+  return orders;
+}
+function chooseDish(size, extra = [], exclude = null) {
   const K = S.K, menu = S.stations.filter(s => s.dish && s.dish !== 'cake' && (!s.banquet || S.banquetOn)).map(s => s.dish);
   const minutes = S.t / 60;
-  const allowed = menu.filter(d => S.mode !== 'endless' || (d !== 'fish' || minutes >= 3) && (d !== 'beef' || minutes >= 6));
+  const allowed = menu.filter(d => d !== exclude && (S.mode !== 'endless' || (d !== 'fish' || minutes >= 3) && (d !== 'beef' || minutes >= 6)));
+  if (!allowed.length) return null;
   const avail = allowed.map(d => {
-    const st = S.stations.find(s => s.dish === d); let a = st.portions + K.hands.filter(h => h === d).length;
-    S.tables.forEach(t => { if (t.state === 'ordering' && t.dish === d) a -= t.need; });
+    const st = S.stations.find(s => s.dish === d); let a = st.portions + K.hands.filter(h => h === d).length - extra.filter(e => e === d).length;
+    S.tables.forEach(t => { if (t.state === 'ordering') a -= remaining(t).filter(r => r === d).length; });
     return a >= size ? a * (S.weights[d] || (S.banquetOn ? 3.5 : 1)) : 0;
   });
   const tot = avail.reduce((a, b) => a + b, 0);
-  if (!tot) return pick(allowed);
+  if (!tot) return exclude ? null : pick(allowed);
   let r = Math.random() * tot; for (let i = 0; i < allowed.length; i++) { r -= avail[i]; if (r < 0) return allowed[i]; } return allowed[0];
 }
 
@@ -1477,7 +1489,11 @@ function standPoint(a) {
 }
 function enqueue(a) {
   const K = S.K, all = (K.cur ? [K.cur] : []).concat(K.queue), last = all[all.length - 1];
-  if (last && last.type === a.type && last.i === a.i) return;
+  if (last && last.type === a.type && last.i === a.i) {
+    // repeat taps on a station queue extra grabs, up to what the hands can hold
+    let run = 0; for (let j = all.length - 1; j >= 0 && all[j].type === a.type && all[j].i === a.i; j--) run++;
+    if (a.type !== 'station' || run + S.K.hands.length >= S.cap) return;
+  }
   if (K.queue.length >= 5) { addFloat('TOO MANY TASKS', K.x, K.y - 60, C.dim); sfx.error(); return; }
   K.queue.push(a); sfx.tap();
 }
@@ -1498,24 +1514,26 @@ function perform(a) {
   } else if (a.type === 'table') {
     const tb = S.tables[a.i], grp = tb.group; K.dir = 1; tb.flash = .25;
     const live = grp && ['reading', 'ordering', 'eating', 'done'].includes(tb.state);
-    if (tb.state === 'ordering' && K.hands.includes(tb.dish)) {
+    if (tb.state === 'ordering' && remaining(tb).some(d => K.hands.includes(d))) {
       let n = 0;
-      while (tb.need > 0) { const k = K.hands.indexOf(tb.dish); if (k < 0) break; K.hands.splice(k, 1); tb.need--; tb.served++; n++; }
+      for (let k = K.hands.length - 1; k >= 0; k--) {
+        const i = seatFor(tb, K.hands[k]); if (i < 0) continue;
+        markCook(K.hands[k], tb); K.hands.splice(k, 1); tb.got[i] = true; tb.need--; tb.served++; n++;
+        sparkle(tb.cx + (i === 0 ? -22 : 22), tb.cy - 8, 7);
+      }
       grp.patience = Math.min(5, grp.patience + .75 * n); K.busy = .3; sfx.serve();
-      sparkle(tb.cx + (tb.served === 1 ? -22 : 22), tb.cy - 8, 7);
-      markCook(tb.dish, tb);
-      if (tb.need === 0) { tb.state = 'eating'; tb.timer = DISHES[tb.dish].eat * rand(.9, 1.15); addFloat('SERVED', tb.cx, tb.cy - 56, C.purL); }
-      else addFloat('1 MORE ' + DISHES[tb.dish].short, tb.cx, tb.cy - 56, C.off);
+      if (tb.need === 0) startEating(tb, 'SERVED');
+      else addFloat('1 MORE ' + DISHES[remaining(tb)[0]].short, tb.cx, tb.cy - 56, C.off);
       chainAction('serve', tb.cx, tb.cy - 56);
     } else if (K.hands.includes('cake') && (tb.state === 'eating' || tb.state === 'done') && !tb.caked) {
       K.hands.splice(K.hands.indexOf('cake'), 1); tb.caked = true; const b = 15 * grp.size; S.credits += b; grp.patience = Math.min(5, grp.patience + 1);
       addFloat('CAKE! +' + b, tb.cx, tb.cy - 56, '#a6e0d8'); sfx.cake(); sparkle(tb.cx, tb.cy - 8, 12, ['#a6e0d8', '#f2a0b8', C.off]); chainAction('serve', tb.cx, tb.cy - 56);
-    } else if (K.hands.includes('water') && S.up.drink && live && !tb.watered && !(tb.state === 'ordering' && tb.dish === 'water')) {
+    } else if (K.hands.includes('water') && S.up.drink && live && !tb.watered && !(tb.state === 'ordering' && seatFor(tb, 'water') >= 0)) {
       K.hands.splice(K.hands.indexOf('water'), 1); tb.watered = true; grp.patience = Math.min(5, grp.patience + 1.5);
       addFloat('WATER +1.5 HEARTS', tb.cx, tb.cy - 56, C.sky); sfx.water(); sparkle(tb.cx, tb.cy - 8, 6, [C.sky, C.off]); chainAction('serve', tb.cx, tb.cy - 56);
     } else if (tb.state === 'done') {
-      let earned = Math.round(grp.size * (DISHES[tb.dish].value + Math.ceil(grp.patience) * 2) * DINERS[grp.type].pay);
-      if (tb.banquet) { const b = 10 * grp.size; earned += b; S.eventBonus += b; }
+      let earned = Math.round(tb.orders.reduce((a, d) => a + DISHES[d].value + Math.ceil(grp.patience) * 2, 0) * DINERS[grp.type].pay);
+      if (tb.banquet) { const bq = S.stations.find(s => s.banquet), b = 10 * Math.max(1, tb.orders.filter(d => bq && d === bq.dish).length); earned += b; S.eventBonus += b; }
       if (S.hero === 'youngsnow' && grp.patience >= 4.5) { const b = 6 * grp.size; earned += b; addFloat('FULL HEARTS BONUS +' + b, tb.cx, tb.cy - 72, '#f2e4a8'); }
       S.credits += earned; S.served += grp.size; K.busy = .3;
       addFloat('+' + earned + ' CR', tb.cx, tb.cy - 56, C.amb); sfx.collect(); sparkle(tb.cx, tb.cy - 8, 14, [C.ambL, C.amb, C.off]);
@@ -1524,9 +1542,9 @@ function perform(a) {
     } else if (tb.state === 'tray') {
       tb.state = 'empty'; K.busy = .25; sfx.clear(); addFloat('CLEARED', tb.cx, tb.cy - 56, C.off); chainAction('collect', tb.cx, tb.cy - 56);
     } else if (tb.state === 'ordering') {
-      addFloat(K.hands.length ? 'WRONG RATION' : 'NEEDS ' + DISHES[tb.dish].short, tb.cx, tb.cy - 56, C.dim); sfx.error();
+      addFloat(K.hands.length ? 'WRONG RATION' : 'NEEDS ' + remaining(tb).map(d => DISHES[d].short).join(' + '), tb.cx, tb.cy - 56, C.dim); sfx.error();
     } else if (tb.state === 'eating') {
-      addFloat(K.hands.includes(tb.dish) || tb.watered ? 'NO SECONDS' : 'STILL EATING', tb.cx, tb.cy - 56, C.dim); sfx.error();
+      addFloat(tb.orders.some(d => K.hands.includes(d)) || tb.watered ? 'NO SECONDS' : 'STILL EATING', tb.cx, tb.cy - 56, C.dim); sfx.error();
     } else if (tb.state === 'reading') addFloat('STILL DECIDING', tb.cx, tb.cy - 56, C.dim);
   } else if (a.type === 'bin') {
     K.dir = 3;
@@ -1587,9 +1605,8 @@ function emitSteam(dt, stations) {
   if (Math.random() < dt * 4) steam(611, 74, 6);
   if (!S || screen !== 'play') return;
   S.tables.forEach(tb => {
-    if (!tb.dish || !DISHES[tb.dish].hot) return;
-    const n = tb.state === 'eating' ? tb.group.size : (tb.state === 'ordering' ? tb.served : 0);
-    for (let i = 0; i < n; i++) if (Math.random() < dt * 3) steam(tb.cx + (i ? 22 : -22), tb.cy - 12, 4);
+    if (tb.state !== 'eating' && tb.state !== 'ordering') return;
+    tb.orders.forEach((d, i) => { if (tb.got[i] && DISHES[d].hot && Math.random() < dt * 3) steam(tb.cx + (i ? 22 : -22), tb.cy - 12, 4); });
   });
   S.K.hands.forEach((d, i) => { if (DISHES[d].hot && Math.random() < dt * 2.5) steam(S.K.x + (i ? 14 : -16), S.K.y - 28, 3); });
 }
@@ -1661,7 +1678,7 @@ function updateSession(dt) {
     if (tb.flash > 0) tb.flash -= dt;
     const grp = tb.group; if (!grp) continue;
     const pt = DINERS[grp.type].pat * (S.up.bench ? 1.25 : 1) * (aura && Math.hypot(K.x - tb.cx, K.y - tb.cy) < 140 ? 1.65 : 1);
-    if (tb.state === 'reading') { tb.timer -= dt; if (tb.timer <= 0) { tb.dish = chooseDish(grp.size); tb.banquet = S.banquetOn && S.stations.some(s => s.banquet && s.dish === tb.dish); tb.need = grp.size; tb.served = 0; tb.state = 'ordering'; sfx.order(); } }
+    if (tb.state === 'reading') { tb.timer -= dt; if (tb.timer <= 0) { tb.orders = chooseOrders(grp.size); tb.got = tb.orders.map(() => false); tb.banquet = S.banquetOn && S.stations.some(s => s.banquet && tb.orders.includes(s.dish)); tb.need = grp.size; tb.served = 0; tb.state = 'ordering'; sfx.order(); } }
     else if (tb.state === 'ordering') drain(grp, dt / (8 * pt) * rate);
     else if (tb.state === 'eating') { tb.timer -= dt; if (tb.timer <= 0) { tb.state = 'done'; sfx.done(); } }
     else if (tb.state === 'done') drain(grp, dt / (10 * pt) * rate);
@@ -1714,10 +1731,14 @@ function endSession() {
 
 // ---------------------------------------------------------------- cookbook + secret hero powers
 function markCook(id, tb) { if (!id || save.cookbook[id]) return; save.cookbook[id] = true; S.newCards.push(id); addFloat('NEW COOKBOOK CARD: ' + DISHES[id].short, tb.cx, tb.cy - 84, C.ambL); }
-function serveOne(tb, viaGoose) {
-  const grp = tb.group; tb.need--; tb.served++; grp.patience = Math.min(5, grp.patience + .75);
-  sparkle(tb.cx + (tb.served === 1 ? -22 : 22), tb.cy - 8, 7); markCook(tb.dish, tb);
-  if (tb.need === 0) { tb.state = 'eating'; tb.timer = DISHES[tb.dish].eat * rand(.9, 1.15); addFloat(viaGoose ? 'GOOSE DELIVERY!' : 'SERVED', tb.cx, tb.cy - 56, C.purL); }
+function startEating(tb, msg) {
+  tb.state = 'eating'; tb.timer = Math.max(...tb.orders.map(d => DISHES[d].eat)) * rand(.9, 1.15); addFloat(msg, tb.cx, tb.cy - 56, C.purL);
+}
+function serveOne(tb, dish, viaGoose) {
+  const grp = tb.group, i = seatFor(tb, dish); if (i < 0) return;
+  tb.got[i] = true; tb.need--; tb.served++; grp.patience = Math.min(5, grp.patience + .75);
+  sparkle(tb.cx + (i === 0 ? -22 : 22), tb.cy - 8, 7); markCook(dish, tb);
+  if (tb.need === 0) startEating(tb, viaGoose ? 'GOOSE DELIVERY!' : 'SERVED');
 }
 function updateHeroPowers(dt) {
   const K = S.K, live = tb => tb.group && ['reading', 'ordering', 'eating', 'done'].includes(tb.state);
@@ -1742,17 +1763,18 @@ function updateHeroPowers(dt) {
       S.gooseCD -= dt;
       if (S.gooseCD <= 0) {
         S.gooseCD = rand(18, 24);
-        const tb = S.tables.find(t => t.state === 'ordering' && t.need > 0 && S.stations.some(s => s.dish === t.dish && s.portions > 0));
-        if (tb) { const st = S.stations.find(s => s.dish === tb.dish && s.portions > 0); st.portions--; S.goose = { x: st.x, y: 166, dir: 0, t: 0, dish: tb.dish, ti: tb.i, leaving: false, path: findPath(S.room.grid, st.x, 166, tb.cx, tb.cy + 38) }; sfx.honk(); }
+        const has = d => S.stations.some(s => s.dish === d && s.portions > 0);
+        const tb = S.tables.find(t => t.state === 'ordering' && t.need > 0 && remaining(t).some(has));
+        if (tb) { const d = remaining(tb).find(has), st = S.stations.find(s => s.dish === d && s.portions > 0); st.portions--; S.goose = { x: st.x, y: 166, dir: 0, t: 0, dish: d, ti: tb.i, leaving: false, path: findPath(S.room.grid, st.x, 166, tb.cx, tb.cy + 38) }; sfx.honk(); }
       }
     } else {
       gs.t += dt; moveAgent(gs, dt, 110);
       if (!gs.path.length) {
         if (!gs.leaving) {
           const tb = S.tables[gs.ti];
-          if (tb.state === 'ordering' && tb.dish === gs.dish && tb.need > 0) { serveOne(tb, true); chainAction('serve', tb.cx, tb.cy - 56); sfx.honk(); }
+          if (tb.state === 'ordering' && seatFor(tb, gs.dish) >= 0) { serveOne(tb, gs.dish, true); chainAction('serve', tb.cx, tb.cy - 56); sfx.honk(); }
           else { // target already served or gone: find another table that wants this dish, else hand the portion back
-            const alt = S.tables.find(t => t.state === 'ordering' && t.dish === gs.dish && t.need > 0);
+            const alt = S.tables.find(t => t.state === 'ordering' && seatFor(t, gs.dish) >= 0);
             if (alt && !gs.redirected) { gs.redirected = true; gs.ti = alt.i; gs.path = findPath(S.room.grid, gs.x, gs.y, alt.cx, alt.cy + 38); return; }
             const st = S.stations.find(s2 => s2.dish === gs.dish); if (st) st.portions = Math.min(st.max, st.portions + 1);
           }
@@ -1763,7 +1785,7 @@ function updateHeroPowers(dt) {
   }
   // the banquet cart closes once nobody is waiting on its dish
   const bq = S.stations.find(s => s.banquet && s.dish);
-  if (bq && !S.banquetOn && !S.tables.some(t => t.state === 'ordering' && t.dish === bq.dish) && !K.hands.includes(bq.dish)) { bq.dish = null; bq.portions = 0; }
+  if (bq && !S.banquetOn && !S.tables.some(t => t.state === 'ordering' && seatFor(t, bq.dish) >= 0) && !K.hands.includes(bq.dish)) { bq.dish = null; bq.portions = 0; }
 }
 function announceSecrets(ids) { ids.forEach((id, i) => setTimeout(() => { showToast('SECRET HERO UNLOCKED: ' + HEROES.find(h => h.id === id).name); sfx.unlock(); }, 600 + i * 2300)); }
 
@@ -1850,11 +1872,12 @@ const inWorld = (cx, cy) => cx >= view.wx && cy >= view.wy && cx < view.wx + W *
 function hitGroup(x, y) { for (const grp of S.queue) for (const m of grp.members) if (Math.abs(x - m.x) <= 15 && y >= m.y - 48 && y <= m.y + 5) return grp; return null; }
 function hitTable(x, y) { return S.tables.find(tb => x >= tb.cx - 74 && x <= tb.cx + 74 && y >= tb.cy - 72 && y <= tb.cy + 26) || null; }
 function hitStation(x, y) { return S.stations.find(s => s.dish && Math.abs(x - s.x) <= 32 && y >= 58 && y <= 176) || null; }
-const hitBin = (x, y) => x >= BIN.x - 10 && x <= BIN.x + BIN.w + 6 && y >= BIN.y - 10 && y <= BIN.y + BIN.h + 8;
+const hitBin = (x, y) => x >= BIN.x - 10 && x <= BIN.x + BIN.w + 18 && y >= BIN.y - 10 && y <= BIN.y + BIN.h + 16;
 const hitDrink = (x, y) => S.up.drink && x >= DRINK.x - 4 && x <= DRINK.x + DRINK.w + 8 && y >= DRINK.y && y <= DRINK.y + DRINK.h + 30;
 function playTap(x, y) {
   const grp = hitGroup(x, y);
   if (grp) { S.selected = S.selected === grp ? null : grp; if (S.selected) sfx.select(); else sfx.tap(); return; }
+  if (hitBin(x, y)) { enqueue({ type: 'bin', i: 0 }); return; }
   const tb = hitTable(x, y);
   if (tb) {
     if (S.selected) {
@@ -1867,16 +1890,15 @@ function playTap(x, y) {
   }
   const st = hitStation(x, y); if (st) { enqueue({ type: 'station', i: st.i }); return; }
   if (hitDrink(x, y)) { enqueue({ type: 'drink', i: 0 }); return; }
-  if (hitBin(x, y)) { enqueue({ type: 'bin', i: 0 }); return; }
   if (S.selected) { S.selected = null; sfx.tap(); }
 }
 function hoverTarget(x, y) {
   if (!S || screen !== 'play' || paused) return null;
   const grp = hitGroup(x, y); if (grp) return { type: 'group', grp };
+  if (hitBin(x, y)) return { type: 'bin' };
   const tb = hitTable(x, y); if (tb) return { type: 'table', tb };
   const st = hitStation(x, y); if (st) return { type: 'station', st };
   if (hitDrink(x, y)) return { type: 'drink' };
-  if (hitBin(x, y)) return { type: 'bin' };
   return null;
 }
 function hitButton(u) { for (let i = buttons.length - 1; i >= 0; i--) { const b = buttons[i]; if (u.x >= b.x && u.x < b.x + b.w && u.y >= b.y && u.y < b.y + b.h) return b; } return null; }
@@ -2057,12 +2079,14 @@ function drawHearts(cx, y, grp) {
     if (fill > 0) { const w = Math.max(2, Math.ceil(15 * fill)); g.drawImage(HEART_F, 0, 0, w, 14, hx, y + bob, w, 14); }
   }
 }
-function drawBubble(cx, by, dish, need, reading) {
-  const w = reading ? 34 : (need > 1 ? 52 : 38), h = reading ? 26 : 36, x0 = Math.round(cx - w / 2), y0 = by - h;
+function drawBubble(cx, by, list, reading) {
+  const dish = list[0], need = list.length, mixed = need > 1 && list[1] !== dish;
+  const w = reading ? 34 : mixed ? 68 : (need > 1 ? 52 : 38), h = reading ? 26 : 36, x0 = Math.round(cx - w / 2), y0 = by - h;
   R(g, x0, y0 - 2, w, h + 4, C.out); R(g, x0 - 2, y0, w + 4, h, C.out);
   R(g, x0, y0, w, h, C.off); R(g, x0, y0 + h - 2, w, 2, C.dim); R(g, x0 + 2, y0 + 2, 4, 2, '#ffffff');
   R(g, cx - 4, by, 9, 2, C.out); R(g, cx - 2, by, 5, 2, C.dim); R(g, cx - 2, by + 2, 5, 2, C.out); R(g, cx, by + 2, 1, 2, C.dim); R(g, cx, by + 4, 2, 2, C.out);
   if (reading) { for (let i = 0; i < 3; i++) if (Math.floor(clock * 3) % 4 > i) R(g, x0 + 8 + i * 7, y0 + 11, 4, 4, C.metalD); }
+  else if (mixed) list.forEach((d, i) => { g.drawImage(DISH_SPR[d], x0 + 6 + i * 32, y0 + 2); drawChip(g, d, x0 + 18 + i * 32, y0 + 25); });
   else { g.drawImage(DISH_SPR[dish], x0 + 7, y0 + 2); drawChip(g, dish, x0 + 19, y0 + 25); if (need > 1) text(g, 'X' + need, x0 + 33, y0 + 9, C.metalDD); }
 }
 function drawTray(x, y, dish, eaten) { g.drawImage(TRAY_SPR, x - 16, y - 10); g.drawImage(eaten ? EMPTY_SPR[dish] : DISH_SPR[dish], x - 12, y - 10); }
@@ -2073,11 +2097,7 @@ function drawTable(tb) {
   if (S.room.decor) g.drawImage(LEAF_SPR[tb.i % 3], tb.cx - 15, tb.cy - 18);
   else if (cp) g.drawImage(CENTER_SPR[cp], tb.cx - 9, tb.cy - 24);
   const grp = tb.group, ty = tb.cy - 6;
-  if (tb.dish && (tb.state === 'eating' || tb.state === 'done' || (tb.state === 'ordering' && tb.served > 0))) {
-    const n = tb.state === 'ordering' ? tb.served : grp.size;
-    for (let i = 0; i < n; i++) drawTray(tb.cx + (i === 0 ? -24 : 24), ty, tb.dish, tb.state === 'done');
-  }
-  if (tb.state === 'tray' && tb.dish) for (let i = 0; i < tb.trayN; i++) drawTray(tb.cx + (i === 0 ? -24 : 24), ty, tb.dish, true);
+  if (['ordering', 'eating', 'done', 'tray'].includes(tb.state)) tb.orders.forEach((d, i) => { if (tb.got[i]) drawTray(tb.cx + (i === 0 ? -24 : 24), ty, d, tb.state === 'done' || tb.state === 'tray'); });
   if (tb.watered && grp) g.drawImage(DISH_SPR.water, tb.cx - 12, ty - 14);
   if (tb.caked && grp) g.drawImage(tb.state === 'done' ? EMPTY_SPR.cake : DISH_SPR.cake, tb.cx - 12, ty - 2);
   if (tb.state === 'done') { const b = Math.round(Math.sin(clock * 5) * 2); g.drawImage(CHIP_SPR, tb.cx - 8, ty - 12 + b); if (Math.floor(clock * 3) % 3 === 0) R(g, tb.cx + 6, ty - 14 + b, 2, 2, '#ffffff'); }
@@ -2087,8 +2107,8 @@ function drawTableUI(tb) {
   const grp = tb.group;
   if (grp && ['reading', 'ordering', 'eating', 'done'].includes(tb.state)) {
     drawHearts(tb.cx, tb.cy - 50, grp);
-    if (tb.state === 'reading') drawBubble(tb.cx, tb.cy - 58, null, 0, true);
-    if (tb.state === 'ordering') drawBubble(tb.cx, tb.cy - 58, tb.dish, tb.need, false);
+    if (tb.state === 'reading') drawBubble(tb.cx, tb.cy - 58, [], true);
+    if (tb.state === 'ordering') drawBubble(tb.cx, tb.cy - 58, remaining(tb), false);
     if (tb.state === 'done') text(g, 'PAY', tb.cx, tb.cy - 68, C.amb, 2, 'c', C.out);
   }
   if (tb.state === 'tray') text(g, 'CLEAR', tb.cx, tb.cy - 40, C.off, 1, 'c', C.out);
@@ -2278,10 +2298,10 @@ function currentHint() {
   if (S.tables.some(t => t.state === 'done')) return 'TAP A FINISHED TABLE TO COLLECT CREDITS';
   const ord = S.tables.filter(t => t.state === 'ordering');
   if (ord.length) {
-    const want = ord.find(t => K.hands.includes(t.dish));
-    if (want) return 'TAP THE TABLE TO SERVE THE ' + DISHES[want.dish].name;
+    const want = ord.map(t => remaining(t).find(d => K.hands.includes(d))).find(d => d);
+    if (want) return 'TAP THE TABLE TO SERVE THE ' + DISHES[want].name;
     if (K.hands.length >= S.cap) return 'WRONG DISH? THE WASTE BIN COSTS ' + WASTE_COST + ' CREDITS';
-    if (!K.cur && !K.queue.length) return 'TAP THE ' + DISHES[ord[0].dish].short + ' STATION ON THE COUNTER';
+    if (!K.cur && !K.queue.length) return 'TAP THE ' + DISHES[remaining(ord[0])[0]].short + ' STATION ON THE COUNTER';
   }
   if (S.tables.some(t => t.state === 'tray')) return 'TAP A TABLE WITH A LEFT TRAY TO CLEAR IT';
   if (S.queue.some(gp => gp.state === 'queue') && S.tables.some(t => t.state === 'empty')) return 'TAP A DINER WAITING BY THE DOOR';
@@ -2343,7 +2363,7 @@ function renderTitle() {
 }
 const HOW = [
   { t: 'SEATING', lines: ['DINERS WAIT BY THE DOOR. TAP A DINER, THEN TAP AN EMPTY TABLE.', 'THE COLOR ON THEIR SCHEDULE ICON MATCHES A TABLE COLOR. MATCH THEM FOR BONUS CREDITS.', 'HEARTS SHOW PATIENCE. AT ZERO THEY LEAVE HUNGRY. SOLDIERS, MEDICS, REFUGEES, KIDS AND COMMANDERS ALL WAIT DIFFERENTLY.'] },
-  { t: 'SERVING', lines: ['TAP A STATION ON THE COUNTER TO GRAB A DISH, THEN TAP THE TABLE THAT ORDERED IT. EVERY DISH HAS ITS OWN SHAPE, COLOR AND NAME TAG.', 'YOU CARRY ONE DISH. THE EXTRA TRAY SLOT UPGRADE LETS YOU CARRY TWO.', 'WHEN THEY FINISH, TAP THE TABLE TO COLLECT RATION CREDITS. RICHER DISHES PAY MORE BUT TAKE LONGER TO DISH UP. PORTIONS ARE FIXED. NO SECONDS.', 'THROWING FOOD IN THE WASTE BIN COSTS 5 CREDITS.'] },
+  { t: 'SERVING', lines: ['TAP A STATION ON THE COUNTER TO GRAB A DISH, THEN TAP THE TABLE THAT ORDERED IT. EVERY DISH HAS ITS OWN SHAPE, COLOR AND NAME TAG.', 'YOU CARRY ONE DISH. THE EXTRA TRAY SLOT UPGRADE LETS YOU CARRY TWO: TAP A STATION TWICE TO GRAB TWO. PAIRS OFTEN ORDER DIFFERENT DISHES.', 'WHEN THEY FINISH, TAP THE TABLE TO COLLECT RATION CREDITS. RICHER DISHES PAY MORE BUT TAKE LONGER TO DISH UP. PORTIONS ARE FIXED. NO SECONDS.', 'THROWING FOOD IN THE WASTE BIN COSTS 5 CREDITS.'] },
   { t: 'BONUSES', lines: ['REPEAT THE SAME ACTION (SEAT, SERVE, COLLECT) TO BUILD A CHAIN UP TO X3.', 'EVENTS: PROPO FILMING, AIR RAID DRILLS, HUNGRY RUSHES AND, IN ENDLESS, THE CAPITOL BANQUET.', 'EARN STARS FOR UPGRADES AND DECOR. NO ONE LOST AND NOTHING WASTED EARNS A MOCKINGJAY PERFECT.', 'HEROES JOIN AS THE STORY GOES ON, AND FIVE SECRET HEROES UNLOCK FROM MILESTONES.'] },
 ];
 function renderHow() {
