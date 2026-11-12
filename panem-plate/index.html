@@ -826,16 +826,16 @@ function dinerLook(type) { return makeLook(Object.assign({ skin: pick(SKINS), ha
 const NLEV = 32;
 // difficulty: pat = patience drain, gap = time between diners, goal = credit goals, supply = supply rewards, cap = best star rating
 const DIFFS = {
-  chill: { name: 'CHILL', pat: .8, gap: 1.18, goal: .85, supply: .5, cap: 2, desc: 'RELAXED DINERS, A SLOWER DOOR AND LOWER GOALS. SUPPLY REWARDS ARE HALVED AND 3 STARS NEED A HARDER SETTING.' },
+  chill: { name: 'CHILL', ex: -.12, pat: .8, gap: 1.18, goal: .85, supply: .5, cap: 2, desc: 'RELAXED DINERS, A SLOWER DOOR AND LOWER GOALS. SUPPLY REWARDS ARE HALVED AND 3 STARS NEED A HARDER SETTING.' },
   normal: { name: 'NORMAL', pat: 1, gap: 1, goal: 1, supply: 1, cap: 3, desc: 'THE STANDARD SERVICE.' },
-  hard: { name: 'HARD', pat: 1.4, gap: .8, goal: 1.2, supply: 1.5, cap: 3, desc: 'IMPATIENT DINERS, A BUSIER DOOR AND HIGHER GOALS. 50% MORE SUPPLY.' },
-  brutal: { name: 'BRUTAL', pat: 1.9, gap: .66, goal: 1.4, supply: 2, cap: 3, desc: 'THE RUSH NEVER ENDS AND NOBODY WAITS. DOUBLE SUPPLY FOR THE BRAVE.' },
+  hard: { name: 'HARD', ex: .08, pat: 1.4, gap: .8, goal: 1.2, supply: 1.5, cap: 3, desc: 'IMPATIENT DINERS, A BUSIER DOOR AND HIGHER GOALS. 50% MORE SUPPLY.' },
+  brutal: { name: 'BRUTAL', ex: .16, pat: 1.9, gap: .66, goal: 1.4, supply: 2, cap: 3, desc: 'THE RUSH NEVER ENDS AND NOBODY WAITS. DOUBLE SUPPLY FOR THE BRAVE.' },
 };
 const DIFF = () => DIFFS[save.settings.diff] || DIFFS.normal;
 const dgoal = g => Math.round(g * DIFF().goal / 10) * 10;
 const totalStarsOf = s => Object.values(s.career.stars).reduce((a, b) => a + b, 0);
 const HEROES = [
-  { id: 'katniss', name: 'KATNISS', power: 'STEADY: BALANCED SPEED, NO DRAWBACKS', ch: 0 },
+  { id: 'katniss', name: 'KATNISS', power: 'MOCKINGJAY: BALANCED SPEED, AND CALLS A FRIEND TO HELP (EVERY HERO CAN AFTER THE CAREER IS BEATEN)', ch: 0 },
   { id: 'gale', name: 'GALE', power: 'QUICK HANDS: GRABS FROM STATIONS TWICE AS FAST', ch: 1 },
   { id: 'prim', name: 'PRIM', power: 'CALM AURA: NEARBY TABLES LOSE PATIENCE SLOWER', ch: 1 },
   { id: 'finnick', name: 'FINNICK', power: 'CHARM: MATCH, CHAIN AND EVENT BONUSES X1.5', ch: 2 },
@@ -962,13 +962,15 @@ function levelDef(li) {
   // chapters 1-5 climb 12 per level; the encore chapters level off, and bosses add their VIP bonuses on top
   let goal = li === 19 ? 500 : Math.round((170 + (li < 20 ? li * 12 : 228 + (li - 19) * 5) + (menu.length - 3) * 10) / 10) * 10;
   if (boss) goal = Math.round((goal * Math.pow(len / 180, .85) + boss.parties.length * 160) / 10) * 10;
+  else if (li !== 19) goal = Math.round(goal * [1.25, 1.2, 1.25, 1.2, 1.08, 1.15, 1.08, 1][ch] / 10) * 10; // bigger orders pay more, so goals rose with them
   const waves = li === 19
     ? [{ name: 'GUESTS', start: 0, end: 50, gap: [7, 9], pair: .5 }, { name: 'TOASTS', start: 58, end: 120, gap: [5.2, 6.4], pair: .55 }, { name: 'RUSH', start: 126, end: 176, gap: [3.9, 4.9], pair: .65 }]
     : wavesFor(diff, len);
   goal = dgoal(goal);
   if (boss) { waves[0].name = 'DOORS OPEN'; waves[1].name = 'FULL HOUSE'; waves[2].name = 'BOSS RUSH'; }
   return {
-    mode: 'career', li, ch, l, meal, menu, goal, expert: Math.round(goal * 1.35 / 10) * 10, len, diff, waves, boss, refill: li >= 20,
+    mode: 'career', li, ch, l, meal, menu, goal, expert: Math.round(goal * 1.35 / 10) * 10, len, diff, waves, boss, refill: li >= 8,
+    extraP: li < 4 ? 0 : Math.min(.8, (li - 3) * .045), p4: li < 8 ? 0 : Math.min(.2, (li - 7) * .012),
     patience: 1 + diff * .25, lastCall: li === 19 ? 176 : boss ? boss.last : 146,
     event: li === 0 || boss ? null : (li === 19 ? 'propo' : (Math.random() < (ch === 0 ? .4 : .7) ? pick(['propo', 'drill', 'hungry']) : null)),
   };
@@ -976,7 +978,7 @@ function levelDef(li) {
 function challengeDef(ci) {
   const c = CHALLENGES[ci];
   return { mode: 'challenge', li: -1, ci, cid: c.id, name: c.name, ch: c.ch, l: 0, meal: c.meal, menu: levelMenu(40 + ci, c.meal, c.ch), goal: dgoal(c.goal), expert: Math.round(dgoal(c.goal) * 1.35 / 10) * 10, len: c.len, diff: c.diff,
-    waves: wavesFor(c.diff, c.len), patience: c.patience || (1 + c.diff * .25), lastCall: Math.round(146 * c.len / 180), event: null, boss: null, only: c.only || null, gapMul: c.gapMul || 1, pairAll: c.pair || null, dim: !!c.dim, portions: c.portions || PORTIONS, chainMul: c.chainMul || 1 };
+    waves: wavesFor(c.diff, c.len), patience: c.patience || (1 + c.diff * .25), lastCall: Math.round(146 * c.len / 180), event: null, boss: null, refill: !c.portions, extraP: [0, .15, .3, .45, .55][c.ch] || .55, p4: c.ch >= 3 ? .12 : c.ch === 2 ? .06 : 0, only: c.only || null, gapMul: c.gapMul || 1, pairAll: c.pair || null, dim: !!c.dim, portions: c.portions || PORTIONS, chainMul: c.chainMul || 1 };
 }
 function endlessDef() {
   return { mode: 'endless', ch: 4, meal: 'dinner', menu: ['venison', 'peasoup', 'squash', 'fish', 'beef'], goal: 0, expert: 0, len: Infinity, diff: 0, waves: null, patience: 1, lastCall: Infinity, event: null };
@@ -994,7 +996,7 @@ function defaultSave() {
     endless: { board: [], bestScore: 0, mostServed: 0, bestChain: 0, runs: 0, bestMinutes: 0 },
     challenge: { stars: {}, best: {} },
     stats: { perfects: 0, shiftsPlayed: 0, customersServed: 0, customersLost: 0, totalCredits: 0, bestChainEver: 0 },
-    settings: { muted: false, hero: 'katniss', gfx: 'medium', diff: 'normal', shake: true }, savedAt: null,
+    settings: { muted: false, hero: 'katniss', gfx: 'medium', diff: 'normal', shake: true, chat: true }, savedAt: null,
   };
 }
 const num = (v, lo, hi, def) => Number.isFinite(+v) ? clamp(Math.floor(+v), lo, hi) : def;
@@ -1026,7 +1028,7 @@ function normalizeSave(o) {
   const st = o.settings || {};
   d.settings.muted = !!st.muted; d.settings.hero = HEROES.some(h => h.id === st.hero) ? st.hero : 'katniss';
   d.settings.gfx = ['low', 'medium', 'high'].includes(st.gfx) ? st.gfx : 'medium';
-  d.settings.diff = DIFFS[st.diff] ? st.diff : 'normal'; d.settings.shake = st.shake !== false;
+  d.settings.diff = DIFFS[st.diff] ? st.diff : 'normal'; d.settings.shake = st.shake !== false; d.settings.chat = st.chat !== false;
   d.savedAt = typeof o.savedAt === 'string' ? o.savedAt.slice(0, 40) : null;
   syncHeroes(d);
   return d;
@@ -1433,7 +1435,7 @@ function startSession(def, heroId) {
     chain: { kind: null, n: 0, pulse: 0 }, weights, mix, cap: up.tray ? 2 : 1,
     tables: room.tables.map((t, i) => ({ i, cx: t.cx, cy: t.cy, col: t.col, state: 'empty', group: null, orders: [], got: [], need: 0, served: 0, timer: 0, flash: 0, watered: false, caked: false })),
     stations: room.menu.map((d, i) => ({ i, dish: d, x: room.xs[i], portions: d === null ? 0 : d === 'cake' ? 6 : PT, max: d === null ? 8 : d === 'cake' ? 6 : PT, flash: 0, banquet: d === null })),
-    calls: 1 + (up.radio ? 1 : 0), callN: 1, ally: null, diff: save.settings.diff, credPop: 0, lastCr: 0, bossQ: def.boss ? def.boss.parties.map(p => Object.assign({ done: false }, p)) : [], bossDone: 0, bossFail: 0,
+    talk: [], talkCD: 2, later: [], calls: 1 + (up.radio ? 1 : 0), callN: 1, ally: null, diff: save.settings.diff, credPop: 0, lastCr: 0, bossQ: def.boss ? def.boss.parties.map(p => Object.assign({ done: false }, p)) : [], bossDone: 0, bossFail: 0,
     songCD: 10, goose: null, gooseCD: 14, snowUsed: false, banquetOn: false, newCards: [],
     K: { x: (sp % GC) * CS + 8, y: ((sp / GC) | 0) * CS + 8, dir: 0, path: [], queue: [], cur: null, busy: 0, hands: [], t: 0, moving: false },
     sae: { x: 340, tx: 340, dir: 0, t: 0, ladle: 0, idle: 2, moving: false },
@@ -1479,16 +1481,197 @@ function sparkle(x, y, n = 8, cols = [C.ambL, C.off, C.purL]) {
 }
 function steam(x, y, spread = 10) { if (GFX === 'low' && Math.random() < .8) return; if (GFX === 'high' && Math.random() < .5) parts.push({ kind: 'steam', x: x + rand(-spread, spread), y: y + 4, vx: rand(-4, 4), vy: rand(-20, -10), t: 0, life: rand(1.3, 2.2) }); parts.push({ kind: 'steam', x: x + rand(-spread, spread), y, vx: rand(-4, 4), vy: rand(-22, -12), t: 0, life: rand(1.1, 1.9) }); }
 
+// ---------------------------------------------------------------- diner chatter (everyday district talk, jokes and tasting reactions; no story events)
+const TALK = {
+  // gossip about the districts, heard in line and over dinner
+  gossip: [
+    "District 4 says the sea was extra salty this week.", "Heard District 8 sewed a whole banner overnight.", "District 3 built a toaster that sings. Nobody asked.",
+    "My cousin in District 11 says the peaches are enormous this year.", "District 7 sent so much lumber we ran out of places to put it.", "District 9 grain is the reason this porridge exists.",
+    "District 10 swears their cows have opinions.", "District 5 keeps the lights on. Say thanks to them.", "I hear District 2 carves statues of their own statues.",
+    "District 6 trains are never late. Allegedly.", "District 1 sent shiny things again. Who eats shiny things?", "District 12 coal dust gets into everything, even soup.",
+    "Somebody in District 4 can tie a hundred knots with one hand.", "They say District 11 orchards smell amazing in the morning.", "District 8 folks mend a sock until it is mostly mending.",
+    "District 3 kids can fix a radio before breakfast.", "A District 10 cheese was so strong it needed its own room.", "District 7 folks can tell a tree by its sneeze.",
+    "I heard District 9 has a bread contest every harvest.", "District 5 told me electricity tastes like pennies. Don't try it.", "District 2 stone walls are so straight they make me nervous.",
+    "I heard District 1 perfume can be smelled from the next district.", "District 6 conductors wave at every cow they pass.", "My aunt in District 4 can name a fish by its splash.",
+    "Capitol hair this season is lime green. I saw it on a poster.", "The Capitol has a channel just for haircuts. Imagine.", "Capitol folks eat dessert first. Wild.",
+    "Heard the Capitol puts sugar flowers on everything, even the napkins.", "Capitol fashion says shoulders are the new hats.", "A Capitol hat was so tall it needed a doorway of its own.",
+    "The Hob market has the best bargains. Ask for the good lantern.", "They say the Hob market sells everything but time.", "Hob stall folks never say the real price first.",
+    "The Covey plays banjo like nobody is listening.", "A Covey fiddle sounds like a rainy day with good manners.", "I heard a Covey tune in the meadow and forgot my shift.",
+    "My goose honks at the same hour every day. Punctual bird.", "Geese are loud but honest.", "The meadow was full of geese and nobody was in charge.",
+    "Songbirds sit on the wire outside and critique our singing.", "I saw a mockingjay copy the dinner bell perfectly.", "White roses grew by the garden gate. Pretty and a little proud.",
+    "Down here in 13 we have a schedule for everything, even gossip.", "Sae says the ladle is never wrong.", "I love 13. Nobody argues with a purple schedule.",
+    "Did you see the new bunks? Smaller than the old bunks.", "Somebody swapped the laundry bins and nobody is speaking.", "The hallway lights flicker when the pumps get shy.",
+  ],
+  quips: [
+    "My schedule says nap. My boss says shift. My stomach says soup.", "I counted my ration twice. It was still the same.", "They say no seconds. I say second thoughts.",
+    "Who scheduled laundry during my favorite nap?", "I'm not late. The hallway is just long.", "Is it soup? It's always soup. I love it anyway.",
+    "I'd trade my left boot for a pickle.", "If I fits, I sits.", "My arm tattoo says dinner is at six. My stomach says five.",
+    "I told a joke to a turnip. It was a root cause of laughter.", "Why don't geese play cards? Too many wild ones.", "What do you call a sleepy cow? A milk dud.",
+    "The soup and I are in a long relationship.", "I whistled at a mockingjay. It whistled back, better.", "Why was the stew so calm? It was simmering down.",
+    "I'm so hungry I could eat a boot. A clean boot.", "My feet hurt. My spoon is fine.", "I asked for a big portion. They gave me a medium sigh.",
+    "I'm on a seafood diet. I see food, I eat it.", "I'd say the bread is thick enough to be a pillow.", "If hunger had a sound, it would be my stomach right now.",
+    "I told my boots to hurry. They filed a complaint.", "Rumor says the soup is the same soup as yesterday. Delicious rumor.", "The line is long, but the spoon is longer.",
+    "Today I am a person of simple pleasures. Gravy.", "My hat has more rank than I do.", "Nobody tell the stew it is Tuesday.",
+    "Surprise: I like the green stuff.", "Dinner is my favorite appointment.", "Hello, table. We meet again.",
+  ],
+  greet: ["Smells good in here!", "Finally, a seat!", "Hello, hello!", "Is this table taken? Please say no.", "Ooh, it's busy tonight.", "Hi, Sae!", "Just in time, I hope.", "Lead the way!"],
+  // heard when a diner is picked from the line
+  select: ["Over here!", "Yes, me! Me!", "Finally!", "Right behind you!", "Lead on!", "Oh good, a seat!", "Hooray!", "Is it my turn?", "Thank you, thank you!", "I'm so hungry!", "Hi there!", "Ready when you are!"],
+  order: ["I'll have the {dish}, please.", "Hmm... the {dish} sounds right.", "{dish} for me, please!", "The {dish}, if you have any left.", "Can I get the {dish}?", "My stomach picked the {dish}.", "Whatever is warm. Warm {dish}!"],
+  // first bite
+  bite: [
+    "Mmm, this is really good!", "Oh wow. Oh WOW.", "Okay, that's perfect.", "Tastes like a good day.", "I'm keeping this recipe a secret.", "Ahh, my soul is warm now.",
+    "Is it rude to hum while eating? Mmm.", "Best thing all week!", "I could cry. Happy cry.", "Compliments to the cooks!", "Seconds? Kidding. Kind of.",
+    "That hit the spot!", "Somebody frame this plate.", "Now THAT is a ration.", "I take back every complaint I ever made.", "My taste buds are throwing a parade.",
+    "Delicious. Do it again tomorrow.", "Smells like home and tastes better.", "Wow, I forgot how good warm food is.", "I'd write a song about this.",
+  ],
+  dish: {
+    grain: ["Hot grain! Warm hands, warm heart.", "Plain and perfect. Just like mornings."], milk: ["Cold milk! Ahh, so smooth.", "I will be having a mustache of milk, thank you."],
+    turnip: ["Mashed turnips, you magnificent lump.", "Who knew a turnip could hug you back?"], squash: ["This squash is sunshine in a bowl.", "Soft, sweet, and orange. A great combo."],
+    beanstew: ["Beans and onion. A classic duo.", "This stew could win an award. A small one."], bread: ["Thick bread! You could build a house with it.", "Crusty on the outside, kind on the inside."],
+    water: ["Water. The simple miracle.", "Cool and clear. Chef's kiss."], venison: ["Rich and hearty venison, my favorite.", "This stew tastes like a campfire hug."],
+    peasoup: ["Pea soup! Green is a flavor.", "Warm, thick, and a little bit magic."], fish: ["Fish and okra! The coast sends its regards.", "This tastes like the sea said hello."],
+    beef: ["Beef and potatoes. Now we're talking.", "That's a stew with a serious attitude."], lamb: ["Lamb with plums? Fancy! Capitol fancy!", "Tender lamb, sweet plums. Very smooth."],
+    cheesebun: ["Cheese buns! Hot and squishy. Perfect.", "Pull-apart cheesy happiness."], groosling: ["Groosling and roots! A wild treat.", "Crispy bird, soft roots. I approve."],
+    seaweed: ["District 4 seaweed bread. Salty and wonderful.", "A little sea in every slice."], crescent: ["A District 11 crescent roll. Sweet little moon.", "Soft roll, tiny seeds. Lovely."],
+    goatcheese: ["Goat cheese in basil. So fresh!", "Tangy and green and lovely."], cabbage: ["Cabbage soup warms the bones.", "Thin, but so comforting."],
+    chocolate: ["Capitol cocoa! I'm floating.", "Hot chocolate? Who is this treat for? Me."], burnt: ["Burnt bread. Extra crunchy, extra honest.", "It's burnt. I love it anyway."],
+    cake: ["Cake?! You are my favorite person.", "Sugar flowers! I can't eat it. I can. Yes."],
+  },
+  // mid-meal conversation reuses gossip and quips; these are table-side reactions
+  grumble: ["Hungry here...", "Hello? Anyone?", "My stomach is writing letters.", "I could eat the menu.", "Is the soup still being invented?", "So... how long is the wait?", "My patience has left the building.", "Tick tock, tick tock.", "I'll just stare at the spoon.", "Please? Pretty please?", "I've aged a little."],
+  huff: ["Hmph! I'm going.", "I'll eat in the hallway!", "No soup for me, then!", "Unbelievable!", "I'll tell Sae!", "My stomach will remember this.", "Fine. I'll nibble a crumb at home."],
+  thanks: ["Thank you, that was lovely!", "See you tomorrow!", "Best meal in the building!", "Tell Sae I said hi.", "That's what I'm talking about!", "I'm telling everybody!", "Delicious as always.", "Back to the schedule!", "I'll dream about that soup.", "Wonderful. Just wonderful.", "Bye bye, and bless the cooks!", "Same time tomorrow?", "Don't let anyone touch my seat!", "Good night, good meal!", "Thanks for the warm tummy!"],
+  water: ["Water! Bless you.", "Oh, I needed that.", "Thank you for the sip!", "Cool and clear!", "A hero among waiters."],
+  cake: ["Cake?! Surprise cake?!", "You made my whole week!", "Is this real? It's real!", "I will cherish this slice.", "Sugar flowers on top! Fancy!"],
+  match: ["My favorite spot!", "Ooh, matches my sleeve!", "Perfect color for me.", "The tattoo said this table!"],
+  // by diner type
+  type: {
+    soldier: ["Reporting for dinner, sir.", "Chow time. My favorite drill.", "Left, right, left, soup.", "Ten hut. Meal time.", "I ran laps for this stew.", "Stand down, hunger.", "Even the boots need a break.", "I can march on a good bowl."],
+    medic: ["Hydration is important, folks.", "Doctor's orders: eat your carrots.", "I have a prescription for stew.", "My tea has a tea. Long day.", "Wash your hands before the grain.", "I've been on my feet all day.", "Everybody breathe. Then eat.", "Patients first, soup second. Now: soup."],
+    refugee: ["It's warm here. That is enough.", "We came a long way for a bowl like this.", "I'll share my bread if you share yours.", "Everything tastes better with company.", "I'm learning the schedule slowly.", "Thank you for the seat.", "I wonder what's for tomorrow.", "Good food makes a good neighbor."],
+    kid: ["Do we have dessert?", "I want the big bowl!", "Can I have the crunchy one?", "I'm not picky. I'm particular.", "My spoon is a plane. Vroom!", "I can eat a whole horse. A small horse.", "Why is the soup green?", "Are carrots a kind of orange?"],
+    commander: ["Efficiency, people.", "Time is soup. Soup is time.", "I'll have it on schedule, please.", "A mess hall is a morale machine.", "Report to table four.", "Excellent. Proceed.", "Let's make this dinner count.", "No dawdling over the stew."],
+    vip: ["Hm. I'm accustomed to finer plates.", "The service will be noted. Fondly, I hope.", "Do carry on. Sprightly now.", "I'll be taking notes. Delicious notes.", "Tell the cooks: very adequate.", "The ambiance is... purple.", "Charming. Truly charming."],
+  },
+  vipBite: ["Adequate. No, wait, good.", "Hm! Very nice indeed.", "My notes say: excellent soup.", "I may smile. I'm not promising.", "Oh! That works.", "I'll allow it. It's delicious.", "Remarkable. Another course!"],
+  vipThanks: ["Bravo. Five stars. Maybe six.", "Marvelous. You have my respect.", "The best meal I've had all season!", "I'll tell everyone I know.", "A triumph of the ladle."],
+};
+// ----- more variety: a second batch of hand-written lines, generated district gossip, and two-diner exchanges
+TALK.gossip.push(
+  "A District 8 tailor told me buttons are a love language.", "District 3 made a clock that runs a minute behind on purpose.", "I heard a District 10 goat ate a whole hat. It looked proud.",
+  "District 11 folks hum to the orchard so the fruit ripens faster.", "District 4 nets are so fine they catch compliments.", "My pal in District 7 says sawdust is a perfume if you believe.",
+  "District 5 can fix a blown fuse with a stern look.", "They say District 9 bakers wake up before the roosters.", "District 6 folks nap anywhere. Even standing up.",
+  "A District 2 mason built a bench so perfect nobody dared sit.", "I heard District 1 has a river of sparkles. Not for drinking.", "District 12 kids can find a berry in the dark.",
+  "Someone in the Hob traded a button for a song.", "The Hob market is where socks go to start new lives.", "Heard the Covey's banjo player has a hat full of tunes.",
+  "A goose followed me down the hallway. We're friends now.", "The meadow wind carries song all the way here. Almost.", "Songbirds are the gossips of the sky.",
+  "White roses in a glass of water make the whole room tidy.", "The Capitol serves food in the shape of other food. Why?", "Heard a Capitol party used a hundred forks.",
+  "Capitol people say darling like it's a full sentence.", "The Capitol trains smell like warm velvet, I'm told.", "Heard the Capitol has fountains of fizzy drink.",
+  "I overheard a rumor about extra bread. Probably a rumor.", "The new bunk beds creak in harmony.", "Somebody labeled the leftovers with a haiku.",
+  "Greasy Sae knows everybody's favorite bowl.", "I heard Sae can tell a lie from a turnip at fifty paces.", "The schedule changed again. Don't tell the schedule.",
+  "Did you hear? They fixed the loud pipe. Now it's the quiet pipe.", "The hallway clocks disagree about everything.", "Somebody sang in the shower and the whole floor applauded.",
+  "A kid in Block C taught the pigeons to salute.", "I heard the mess hall mop has a name now. Gerald.", "The vents whistle a different tune every Tuesday.",
+);
+TALK.quips.push(
+  "I'm not saying I'm hungry, but I just hugged a ladle.", "The soup looked at me. I looked at the soup. We understood.", "I eat to the beat of the dinner bell.",
+  "Is it weird to cheer for a spoon?", "I could go for a second dinner. A first dinner would do.", "That stew has my name on it. Probably.",
+  "I'd run a mile for bread. Okay, half a mile. A flat one.", "My stomach just applauded.", "Breakfast, lunch, dinner. A simple life and a loud stomach.",
+  "I told the clock to slow down. It laughed.", "Great. Now my turnip has a better schedule than me.", "I like my soup like I like my mornings. Warm and quiet.",
+  "Someone told me soup is a hug you can drink.", "Dinner is a hug with seasoning.", "Hot take: gravy is a vegetable.",
+  "I salute the person who invented spoons.", "A day without soup is a day without sunshine. Underground sunshine.", "If I trip, catch me. And my bowl.",
+  "My boot squeaks in a minor key.", "I'm a simple person. Give me a spoon and a smile.", "They said to eat my greens. I ate the whole garden.",
+  "I danced in the hallway earlier. Zero witnesses. Zero regrets.", "I have the rhythm of a turnip, but the heart of a tuba.", "Don't mind me. I'm just here for the bread and the drama.",
+  "If you hear a rumble, that's me.", "Every bowl is a tiny adventure.", "I think my chair likes me.",
+);
+TALK.bite.push(
+  "My spoon is doing a happy dance.", "That is a flavor with good manners.", "I'd give this a gold star. Two!", "Whoever cooked this, thank them twice.", "It tastes like someone cares.",
+  "Warm, tasty and no complaints. Rare!", "That's my new favorite. Until the next one.", "I see why they say eat slow. Mmm.", "Pass the compliments, and the salt.",
+  "I'm smiling with my mouth full. Sorry!", "I'll remember this bowl forever.", "Chef's kiss, and a thumbs up.", "A bite of sunshine, honestly.", "Yes, yes, yes. That's the one.",
+);
+TALK.thanks.push("Tell the cooks they're wonderful!", "I'd walk all the way back for that.", "My belly is a happy camper.", "Off to a nap. A good nap.", "A fine meal and a fine seat. Goodbye!", "I'll be back with friends!", "Seven out of five stars.", "Thanks! I've never felt so full of spoons.", "Warm, tasty, and exactly on schedule!", "I tip my hat. Where is my hat?", "That was a meal to write home about.", "Bless the soup, bless the staff!");
+TALK.grumble.push("My belly is on strike.", "Someone send a search party for my soup.", "I'm getting hangry. It's a real word now.", "The wait is longer than the hallway.", "I see other people eating. I'm taking notes.", "Can you hear my stomach? Everyone can.", "Is it soup yet? How about now?", "I'm one skipped bite from a speech.");
+TALK.select.push("Wonderful! I love a good seat.", "Bring me to my table!", "Pick me, pick me!", "Oh good, I was fading.", "Yes please!", "I'll follow you anywhere with a spoon.", "Perfect timing!", "Seat me, I'm legendary.");
+// two-diner exchanges: a line, then the reply a moment later
+TALK.duo = [
+  ["Is it me, or is this soup a little shy today?", "It's just warming up to you."], ["Do you think the geese get a schedule too?", "They'd ignore it."],
+  ["Last one to finish does the dishes!", "Jokes on you, I'm already done."], ["What are you having?", "Whatever is warm and in front of me."],
+  ["I heard District 4 has a fish named after a spoon.", "Is it a good spoon?"], ["Pass the bread, please.", "Which one? They all look thick."],
+  ["Quick, say something clever.", "Soup."], ["I dreamed of cheese buns last night.", "Was it a good dream?", ], ["You eat so fast!", "I'm racing the schedule."],
+  ["How's your stew?", "It's making me emotional."], ["Think they'll let us have seconds?", "Think they'll let us dream?"], ["Is that a new haircut?", "It's Capitol green. Don't ask."],
+  ["Have you heard the Covey play?", "I didn't know banjos could sigh."], ["I saw a mockingjay copy the dinner bell.", "Did it get the timing right?"], ["Want to trade a turnip for a carrot?", "Deal, but I want the good turnip."],
+  ["Today I learned the ladle outranks the spoon.", "Obviously."], ["Hey, you have gravy on your sleeve.", "That's not gravy. That's a decoration."], ["Do you think the moon likes soup?", "The moon doesn't have a spoon."],
+  ["I heard the Hob market sells lantern light.", "By the cup or by the bucket?"], ["That bread could be a doorstop.", "Best doorstop I ever ate."], ["Ready for the evening schedule?", "Ready for a nap."],
+  ["What did the turnip say?", "Beet it."], ["Why did the goose cross the meadow?", "It was a very long honk."], ["Is it just me, or is the stew smiling?", "That's the onions."],
+  ["Look, a mockingjay on the pipe!", "Let it sing. It's sold out."], ["I could eat this every day.", "You do."], ["Think the Capitol has soup like this?", "They'd put a flower on it."],
+  ["Bet I can balance a spoon on my nose.", "Bet you can't eat first."], ["What's your favorite district?", "The one with the dessert."], ["Did you finish your chores?", "Define finish."],
+];
+(() => { // generated district gossip: 12 districts x 10 templates
+  const D = [[1, 'luxury goods'], [2, 'stonework'], [3, 'gadgets'], [4, 'fishing'], [5, 'power lines'], [6, 'train schedules'], [7, 'lumber'], [8, 'fabric'], [9, 'grain'], [10, 'cattle'], [11, 'orchards'], [12, 'coal']];
+  const T = ["Anybody from District {n}? I hear {c} is booming.", "I'd trade a week of dessert for District {n} {c}.", "District {n} and its {c}. Never a dull day.", "My neighbor swears District {n} {c} is the best.",
+    "They say District {n} folks are the best at {c}.", "I heard District {n} had a {c} contest. It got loud.", "A visitor from District {n} brought {c} gossip. Spicy.", "If I were from District {n} I'd brag about {c} too.",
+    "District {n}: where {c} is a way of life.", "Rumor has it District {n} {c} crews work in perfect rhythm."];
+  D.forEach(([n, c]) => T.forEach(t => TALK.gossip.push(t.replace('{n}', n).replace('{c}', c))));
+})();
+const recentLines = [];
+function pickLine(arr) {
+  let s = arr[Math.floor(Math.random() * arr.length)];
+  for (let k = 0; k < 8 && recentLines.includes(s); k++) s = arr[Math.floor(Math.random() * arr.length)];
+  recentLines.push(s); if (recentLines.length > 60) recentLines.shift(); return s;
+}
+// pick from the mix of gossip, quips and the diner's own voice
+function chatterFor(grp) {
+  const r = Math.random();
+  return pickLine(r < .38 ? TALK.gossip : r < .66 ? TALK.quips : grp.boss ? TALK.type.vip : TALK.type[grp.type]);
+}
+// a speech bubble: x,y is the anchor; side puts it to the right of the anchor (used for the line by the door)
+function say(x, y, txt, o = {}) {
+  if (!save.settings.chat || !S || S.ended || screen !== 'play') return false;
+  if (!o.force && (S.talkCD > 0 || S.talk.length >= 3)) return false;
+  if (S.talk.some(t => Math.abs(t.x - x) < 90 && Math.abs(t.y - y) < 48)) { if (!o.force) return false; }
+  if (o.force && S.talk.length >= 5) S.talk.shift();
+  if (o.replace) S.talk = S.talk.filter(t => !(Math.abs(t.x - x) < 6 && Math.abs(t.y - y) < 6));
+  S.talk.push({ x, y, txt, t: 0, life: Math.min(5.2, 2.4 + txt.length * .045), side: !!o.side, boss: !!o.boss });
+  if (!o.force) S.talkCD = rand(.7, 1.6); return true;
+}
+const sayTable = (tb, txt, o = {}) => say(tb.cx, (tb.state === 'ordering' ? tb.cy - 102 : tb.cy - 60), txt, o);
+function sayQueue(grp) { const h = groupHead(grp); if (h.x < 20) return; say(QX + 40, h.y - 28, chatterFor(grp), { side: true }); }
+function drawSpeech(sp) {
+  const k = sp.t / sp.life, a = clamp(Math.min(sp.t * 8, (sp.life - sp.t) * 4), 0, 1);
+  const lines = wrap(sp.txt, sp.side ? 104 : 112), w = Math.max(...lines.map(l => textW(l))) + 10, h = lines.length * 9 + 7;
+  let x0, y0; const pop = sp.t < .12 ? Math.round((.12 - sp.t) * 40) : 0;
+  if (sp.side) { x0 = Math.min(W - w - 4, sp.x + 6); y0 = sp.y - h / 2 + pop; } else { x0 = clamp(Math.round(sp.x - w / 2), 4, W - w - 4); y0 = sp.y - h - 6 + pop; }
+  g.globalAlpha = a;
+  R(g, x0 - 1, y0, w + 2, h, C.out); R(g, x0, y0 - 1, w, h + 2, C.out); R(g, x0, y0, w, h, sp.boss ? '#f6ebc0' : C.off); R(g, x0, y0 + h - 2, w, 2, C.dim);
+  if (sp.side) { R(g, x0 - 4, y0 + Math.floor(h / 2) - 2, 4, 4, C.out); R(g, x0 - 3, y0 + Math.floor(h / 2) - 1, 3, 2, C.off); }
+  else { const tx = clamp(Math.round(sp.x), x0 + 5, x0 + w - 9); R(g, tx, y0 + h, 5, 2, C.out); R(g, tx + 1, y0 + h, 3, 2, C.off); R(g, tx + 1, y0 + h + 2, 3, 2, C.out); R(g, tx + 2, y0 + h + 2, 1, 1, C.off); }
+  lines.forEach((l, i) => text(g, l, x0 + 5, y0 + 4 + i * 9, C.metalDD));
+  g.globalAlpha = 1;
+}
+
+function sayGrp(grp, txt, o = {}) {
+  if (grp.table >= 0 && S.tables[grp.table].group === grp) return sayTable(S.tables[grp.table], txt, o);
+  const h = groupHead(grp); return h.x < 20 ? false : say(QX + 40, h.y - 28, txt, Object.assign({ side: true }, o));
+}
+// first bite: the party reacts to what they were served
+function reactBite(tb) {
+  const grp = tb.group; if (!grp) return;
+  let line; const d = pick(tb.orders), pool = TALK.dish[d];
+  if (grp.boss) line = pickLine(TALK.vipBite); else line = Math.random() < .6 && pool ? pickLine(pool) : pickLine(TALK.bite);
+  sayTable(tb, line, { force: true, boss: !!grp.boss });
+  sparkle(tb.cx, tb.cy - 44, 5, ['#f2a0b8', '#ffffff', C.ambL]);
+  tb.chatT = tb.timer * rand(.35, .55);
+}
+
 // ----- spawning
 function currentWave() {
   if (S.mode === 'endless') return 2;
   const w = S.def.waves; for (let i = 0; i < w.length; i++) if (S.t >= w[i].start && S.t < w[i].end) return i; return -1;
 }
 function spawnGroup(pairChance) {
-  const size = Math.random() < pairChance ? 2 : 1, type = weighted(S.mix), members = [];
+  const size = Math.random() < fourP() ? 4 : Math.random() < pairChance ? 2 : 1, type = weighted(S.mix), members = [];
   for (let i = 0; i < size; i++) members.push({ L: dinerLook(type), x: -12 - i * 18, y: DOOR_Y + i * 6, dir: 3, path: [], moving: false, t: Math.random() * 5, seated: false, side: -1, phase: Math.random() * 6 });
   const cols = [...new Set(S.tables.map(t => t.col))];
-  const grp = { id: S.nextId++, size, type, members, state: 'enter', patience: 5, spot: -1, table: -1, shake: 0, flashT: 0, flashI: 0, angry: false, sect: pick(cols) };
+  const grp = { id: S.nextId++, size, type, members, state: 'enter', patience: 5, spot: -1, table: -1, shake: 0, flashT: 0, flashI: 0, angry: false, sect: pick(cols), talkT: rand(1, 2.6) };
   S.groups.push(grp); S.queue.push(grp); assignSpots(); S.door = 1.4; sfx.door();
 }
 function spawnBoss(p) {
@@ -1502,7 +1685,7 @@ function spawnBoss(p) {
 function assignSpots() {
   S.queue.forEach((grp, i) => {
     if (grp.spot === i) return; grp.spot = i;
-    grp.members.forEach((m, j) => { const tx = QX + (grp.size === 2 ? (j ? 16 : -16) : 0); m.path = findPath(S.room.grid, m.x, m.y, tx, QY[i]); });
+    grp.members.forEach((m, j) => { const tx = QX + (grp.size === 4 ? (j - 1.5) * 20 : grp.size === 2 ? (j ? 16 : -16) : 0); m.path = findPath(S.room.grid, m.x, m.y, tx, QY[i]); });
   });
 }
 function groupHead(grp) { let x = 0, y = 1e9; grp.members.forEach(m => { x += m.x; y = Math.min(y, m.y); }); return { x: x / grp.members.length, y }; }
@@ -1523,11 +1706,12 @@ function seatGroup(grp, tb) {
   S.queue.splice(S.queue.indexOf(grp), 1); assignSpots();
   grp.state = 'toTable'; grp.table = tb.i; grp.spot = -1;
   Object.assign(tb, { state: 'reserved', group: grp, served: 0, need: 0, watered: false, caked: false, banquet: false });
-  grp.members.forEach((m, j) => { m.side = j === 0 ? -1 : 1; m.path = findPath(S.room.grid, m.x, m.y, tb.cx + m.side * 56, tb.cy + 4); });
+  const SEATS = { 1: [[-1, 0]], 2: [[-1, 0], [1, 0]], 4: [[-1, -9], [-1, 11], [1, -9], [1, 11]] };
+  grp.members.forEach((m, j) => { const [sd, sy] = SEATS[grp.size][j]; m.side = sd; m.path = findPath(S.room.grid, m.x, m.y, tb.cx + sd * 56, tb.cy + 4 + sy); });
   grp.patience = Math.min(5, grp.patience + 1); sfx.seat();
   if (grp.sect === tb.col) {
     const b = Math.round(MATCH_BONUS * grp.size * bonusMul()); S.credits += b; S.matches++; grp.patience = Math.min(5, grp.patience + .5);
-    addFloat('SEAT MATCH +' + b, tb.cx, tb.cy - 56, SECT[tb.col]); sfx.match(); ripple(tb.cx, tb.cy + 2, SECT[tb.col], 60, .4); sparkle(tb.cx, tb.cy - 8, 6, [SECT[tb.col], C.off]);
+    addFloat('SEAT MATCH +' + b, tb.cx, tb.cy - 56, SECT[tb.col]); sfx.match(); ripple(tb.cx, tb.cy + 2, SECT[tb.col], 60, .4); if (Math.random() < .5) say(tb.cx, tb.cy - 60, pickLine(TALK.match), { force: true }); sparkle(tb.cx, tb.cy - 8, 6, [SECT[tb.col], C.off]);
   }
   chainAction('seat', tb.cx, tb.cy - 56);
 }
@@ -1537,6 +1721,7 @@ function startLeave(grp, angry) {
 }
 function angryLeave(grp) {
   if (grp.state === 'leave') return;
+  sayGrp(grp, pickLine(TALK.huff), { force: true });
   S.lost += grp.size; sfx.lost(); addShake(3.6, .3);
   const h = groupHead(grp); addFloat('LEFT HUNGRY', h.x, h.y - 62, C.dim);
   if (grp.boss) { S.credits -= 40; S.bossFail++; S.banner = { a: grp.boss.tag + ' WALKED OUT', b: '-40 CREDITS', t: 0, life: 2.6 }; }
@@ -1558,23 +1743,31 @@ function drain(grp, amt) {
     addFloat('A WORD FROM SNOW: THEY SIT BACK DOWN', tb.cx, tb.cy - 70, '#fbfaf4'); sparkle(tb.cx, tb.cy - 20, 8, ['#fbfaf4', '#c8e6b0']); sfx.match(); return;
   }
   if (grp.patience <= 0) { angryLeave(grp); return; }
-  if (Math.ceil(grp.patience) < before) { grp.shake = .45; grp.flashT = .5; grp.flashI = before - 1; if (grp.patience < 2) sfx.tick(); }
+  if (Math.ceil(grp.patience) < before) { grp.shake = .45; grp.flashT = .5; grp.flashI = before - 1; if (grp.patience < 2) sfx.tick(); if (grp.patience < 2.2 && !grp.grumbled) { grp.grumbled = true; sayGrp(grp, pickLine(TALK.grumble)); } }
 }
 // dishes a seated table is still waiting on, and the first seat waiting on dish d
 const remaining = tb => tb.orders.filter((d, i) => !tb.got[i]);
 const seatFor = (tb, d) => tb.orders.findIndex((o, i) => o === d && !tb.got[i]);
+// sides and drinks: a diner may add one of these to a main, but nobody orders only a cup of milk
+const LIGHT = ['milk', 'water', 'bread', 'cheesebun', 'crescent', 'chocolate', 'burnt', 'goatcheese', 'seaweed'];
+const extraP = () => clamp((S.mode === 'endless' ? .35 + S.t / 60 * .06 : S.def.extraP || 0) + (DIFFS[S.diff].ex || 0), 0, .9);
+const fourP = () => S.def.pairAll ? 0 : S.mode === 'endless' ? Math.min(.22, .04 + S.t / 60 * .03) : (S.def.p4 || 0);
 function chooseOrders(size) {
-  const first = chooseDish(1, []), orders = [first];
-  if (size > 1) {
-    // pairs often want different things; sometimes they agree on the same dish
-    orders.push(Math.random() < .3 ? first : chooseDish(1, orders, first) || first);
+  const orders = [], mains = [], isMain = d => !LIGHT.includes(d);
+  for (let i = 0; i < size; i++) {
+    let d = null;
+    if (i > 0 && Math.random() < .3) d = mains[Math.floor(Math.random() * mains.length)]; // the table agrees
+    if (!d) d = chooseDish(1, orders, i > 0 ? mains[i - 1] : null, isMain) || chooseDish(1, orders, null, isMain) || chooseDish(1, orders) || mains[0];
+    mains.push(d); orders.push(d);
   }
+  const P = extraP();
+  for (let i = 0; i < size; i++) if (Math.random() < P) { const x = chooseDish(1, orders, mains[i], d => LIGHT.includes(d)); if (x) orders.push(x); }
   return orders;
 }
-function chooseDish(size, extra = [], exclude = null) {
+function chooseDish(size, extra = [], exclude = null, pred = null) {
   const K = S.K, menu = S.stations.filter(s => s.dish && s.dish !== 'cake' && (!s.banquet || S.banquetOn)).map(s => s.dish);
   const minutes = S.t / 60;
-  const allowed = menu.filter(d => d !== exclude && (S.mode !== 'endless' || (d !== 'fish' || minutes >= 3) && (d !== 'beef' || minutes >= 6)));
+  const allowed = menu.filter(d => d !== exclude && (!pred || pred(d)) && (S.mode !== 'endless' || (d !== 'fish' || minutes >= 3) && (d !== 'beef' || minutes >= 6)));
   if (!allowed.length) return null;
   const avail = allowed.map(d => {
     const st = S.stations.find(s => s.dish === d); let a = st.portions + K.hands.filter(h => h === d).length - extra.filter(e => e === d).length;
@@ -1582,7 +1775,7 @@ function chooseDish(size, extra = [], exclude = null) {
     return a >= size ? a * (S.weights[d] || (S.banquetOn ? 3.5 : 1)) : 0;
   });
   const tot = avail.reduce((a, b) => a + b, 0);
-  if (!tot) return exclude ? null : pick(allowed);
+  if (!tot) return exclude || pred ? null : pick(allowed);
   let r = Math.random() * tot; for (let i = 0; i < allowed.length; i++) { r -= avail[i]; if (r < 0) return allowed[i]; } return allowed[0];
 }
 
@@ -1625,7 +1818,7 @@ function perform(a) {
       for (let k = K.hands.length - 1; k >= 0; k--) {
         const i = seatFor(tb, K.hands[k]); if (i < 0) continue;
         markCook(K.hands[k], tb); K.hands.splice(k, 1); tb.got[i] = true; tb.need--; tb.served++; n++;
-        sparkle(tb.cx + (i === 0 ? -22 : 22), tb.cy - 8, 7);
+        sparkle(trayAt(tb, i).x, tb.cy - 8, 7);
       }
       grp.patience = Math.min(5, grp.patience + .75 * n); K.busy = .3; sfx.serve();
       if (tb.need === 0) startEating(tb, 'SERVED');
@@ -1633,10 +1826,10 @@ function perform(a) {
       chainAction('serve', tb.cx, tb.cy - 56);
     } else if (K.hands.includes('cake') && (tb.state === 'eating' || tb.state === 'done') && !tb.caked) {
       K.hands.splice(K.hands.indexOf('cake'), 1); tb.caked = true; const b = 15 * grp.size; S.credits += b; grp.patience = Math.min(5, grp.patience + 1);
-      addFloat('CAKE! +' + b, tb.cx, tb.cy - 56, '#a6e0d8'); sfx.cake(); sparkle(tb.cx, tb.cy - 8, 12, ['#a6e0d8', '#f2a0b8', C.off]); chainAction('serve', tb.cx, tb.cy - 56);
+      addFloat('CAKE! +' + b, tb.cx, tb.cy - 56, '#a6e0d8'); sayTable(tb, pickLine(TALK.cake), { force: true }); sfx.cake(); sparkle(tb.cx, tb.cy - 8, 12, ['#a6e0d8', '#f2a0b8', C.off]); chainAction('serve', tb.cx, tb.cy - 56);
     } else if (K.hands.includes('water') && S.up.drink && live && !tb.watered && !(tb.state === 'ordering' && seatFor(tb, 'water') >= 0)) {
       K.hands.splice(K.hands.indexOf('water'), 1); tb.watered = true; grp.patience = Math.min(5, grp.patience + 1.5);
-      addFloat('WATER +1.5 HEARTS', tb.cx, tb.cy - 56, C.sky); sfx.water(); sparkle(tb.cx, tb.cy - 8, 6, [C.sky, C.off]); chainAction('serve', tb.cx, tb.cy - 56);
+      addFloat('WATER +1.5 HEARTS', tb.cx, tb.cy - 56, C.sky); sayTable(tb, pickLine(TALK.water), { force: true }); sfx.water(); sparkle(tb.cx, tb.cy - 8, 6, [C.sky, C.off]); chainAction('serve', tb.cx, tb.cy - 56);
     } else if (tb.state === 'done') {
       collectPay(tb, null); K.busy = .3;
       chainAction('collect', tb.cx, tb.cy - 56);
@@ -1669,6 +1862,7 @@ function collectPay(tb, A) {
   }
   S.credits += earned; S.served += grp.size; coinBurst(tb.cx, tb.cy - 10, 5 + Math.min(6, earned / 20 | 0)); ripple(tb.cx, tb.cy + 2, C.ambL, 56, .45); addShake(grp.boss ? 6 : 2.2, grp.boss ? .45 : .16);
   addFloat('+' + earned + ' CR', tb.cx, tb.cy - 56, C.amb); sfx.collect(); sparkle(tb.cx, tb.cy - 8, 14, [C.ambL, C.amb, C.off]);
+  if (Math.random() < .65) sayTable(tb, pickLine(grp.boss ? TALK.vipThanks : TALK.thanks), { force: true, boss: !!grp.boss });
   tb.state = 'empty'; tb.group = null; grp.table = -1; startLeave(grp, false);
 }
 // a finished plate: boss parties move on to the next course, everyone else is ready to pay
@@ -1676,7 +1870,7 @@ function finishEating(tb) {
   const grp = tb.group, b = grp.boss;
   if (b && b.course < b.total) {
     b.bank += courseValue(tb, grp); b.course++;
-    tb.orders = chooseOrders(grp.size); tb.got = tb.orders.map(() => false); tb.need = grp.size; tb.served = 0; tb.state = 'ordering'; tb.watered = false; tb.caked = false;
+    tb.orders = chooseOrders(grp.size); tb.got = tb.orders.map(() => false); tb.need = tb.orders.length; tb.served = 0; tb.state = 'ordering'; tb.watered = false; tb.caked = false;
     grp.patience = Math.min(5, grp.patience + 1.5);
     addFloat('COURSE ' + b.course + ' OF ' + b.total, tb.cx, tb.cy - 72, C.gold); sfx.order(); return;
   }
@@ -1734,7 +1928,7 @@ function emitSteam(dt, stations) {
   if (!S || screen !== 'play') return;
   S.tables.forEach(tb => {
     if (tb.state !== 'eating' && tb.state !== 'ordering') return;
-    tb.orders.forEach((d, i) => { if (tb.got[i] && DISHES[d].hot && Math.random() < dt * 3) steam(tb.cx + (i ? 22 : -22), tb.cy - 12, 4); });
+    tb.orders.forEach((d, i) => { if (tb.got[i] && DISHES[d].hot && Math.random() < dt * 3) { const q = trayAt(tb, i); steam(q.x, tb.cy - 12 + q.y, 4); } });
   });
   S.K.hands.forEach((d, i) => { if (DISHES[d].hot && Math.random() < dt * 2.5) steam(S.K.x + (i ? 14 : -16), S.K.y - 28, 3); });
 }
@@ -1751,6 +1945,8 @@ function updateParts(dt) {
 }
 function updateSession(dt) {
   S.t += dt;
+  for (let i = S.later.length - 1; i >= 0; i--) if (S.t >= S.later[i].at) { const l = S.later.splice(i, 1)[0]; if (l.tb.group === l.grp && l.tb.state === 'eating') sayTable(l.tb, l.txt, { force: true, replace: true }); }
+  if (S.talkCD > 0) S.talkCD -= dt; for (let i = S.talk.length - 1; i >= 0; i--) { S.talk[i].t += dt; if (S.talk[i].t >= S.talk[i].life) S.talk.splice(i, 1); }
   if (S.credits !== S.lastCr) { if (S.credits > S.lastCr) S.credPop = .4; S.lastCr = S.credits; } if (S.credPop > 0) S.credPop -= dt;
   if (S.banner) { S.banner.t += dt; if (S.banner.t > S.banner.life) S.banner = null; }
   if (S.door > 0) S.door -= dt; if (S.sensor > 0) S.sensor -= dt; if (S.chain.pulse > 0) S.chain.pulse -= dt;
@@ -1792,7 +1988,7 @@ function updateSession(dt) {
     if (grp.shake > 0) grp.shake -= dt; if (grp.flashT > 0) grp.flashT -= dt;
     const pt = DINERS[grp.type].pat;
     if (grp.state === 'enter' || grp.state === 'queue') {
-      if (arrived) { grp.state = 'queue'; grp.members.forEach(m => m.dir = 3); }
+      if (arrived) { grp.state = 'queue'; grp.members.forEach(m => m.dir = 3); grp.talkT -= dt; if (grp.talkT <= 0) { grp.talkT = rand(6, 10); if (Math.random() < .6) sayQueue(grp); } }
       drain(grp, dt / (10 * pt) * rate * (S.up.podium ? .75 : 1));
     } else if (grp.state === 'toTable') {
       if (arrived) {
@@ -1809,10 +2005,10 @@ function updateSession(dt) {
   for (const tb of S.tables) {
     if (tb.flash > 0) tb.flash -= dt;
     const grp = tb.group; if (!grp) continue;
-    const pt = DINERS[grp.type].pat * (S.up.bench ? 1.25 : 1) * (aura && Math.hypot(K.x - tb.cx, K.y - tb.cy) < 140 ? 1.65 : 1);
-    if (tb.state === 'reading') { tb.timer -= dt; if (tb.timer <= 0) { tb.orders = chooseOrders(grp.size); tb.got = tb.orders.map(() => false); tb.banquet = S.banquetOn && S.stations.some(s => s.banquet && tb.orders.includes(s.dish)); tb.need = grp.size; tb.served = 0; tb.state = 'ordering'; sfx.order(); } }
+    const pt = DINERS[grp.type].pat * (grp.size === 4 ? .92 : 1) * (S.up.bench ? 1.25 : 1) * (aura && Math.hypot(K.x - tb.cx, K.y - tb.cy) < 140 ? 1.65 : 1);
+    if (tb.state === 'reading') { tb.timer -= dt; if (tb.timer <= 0) { tb.orders = chooseOrders(grp.size); tb.got = tb.orders.map(() => false); tb.banquet = S.banquetOn && S.stations.some(s => s.banquet && tb.orders.includes(s.dish)); tb.need = tb.orders.length; tb.served = 0; tb.state = 'ordering'; sfx.order(); if (Math.random() < .3) sayTable(tb, pickLine(TALK.order).replace('{dish}', DISHES[pick(tb.orders)].short)); } }
     else if (tb.state === 'ordering') drain(grp, dt / (8 * pt) * rate);
-    else if (tb.state === 'eating') { tb.timer -= dt; if (tb.timer <= 0) finishEating(tb); }
+    else if (tb.state === 'eating') { tb.timer -= dt; if (tb.chatT > 0 && (tb.chatT -= dt) <= 0 && Math.random() < .8) { if (grp.size >= 2 && Math.random() < .55) { const d = pick(TALK.duo); if (sayTable(tb, d[0], { force: true, replace: true })) { if (d[1]) S.later.push({ at: S.t + 2.7, tb, grp, txt: d[1] }); } } else sayTable(tb, chatterFor(grp)); } if (tb.timer <= 0) finishEating(tb); }
     else if (tb.state === 'done') drain(grp, dt / (10 * pt) * rate);
   }
   // player
@@ -1859,6 +2055,7 @@ function endSession() {
   const perfect = won && S.lost === 0 && S.wasted === 0 && S.served > 0;
   const c = save.career, prev = c.stars[d.li] || 0, firstPerfect = perfect && !c.perfect[d.li];
   const newStars = Math.max(0, stars - prev), supply = Math.round((newStars * 5 + (firstPerfect ? 5 : 0)) * DIFFS[S.diff].supply);
+  const wasBeaten = gameBeaten();
   if (stars > prev) c.stars[d.li] = stars;
   c.best[d.li] = Math.max(c.best[d.li] || 0, S.credits);
   if (perfect) { c.perfect[d.li] = true; st.perfects++; }
@@ -1868,18 +2065,19 @@ function endSession() {
   syncHeroes(save);
   S.result = { won, stars, perfect, supply, newBest: stars > prev, best: Math.max(prev, stars), newHeroes: save.heroes.filter(h => !heroesBefore.includes(h)), finale: won && d.li === 19 };
   S.result.newSecrets = checkSecrets(save).filter(h => !secretsBefore.includes(h)); S.result.newCards = S.newCards;
+  if (!wasBeaten && gameBeaten()) setTimeout(() => { showToast('EVERY HERO CAN NOW CALL A FRIEND'); sfx.unlock(); }, 1400 + S.result.newSecrets.length * 2300);
   writeSave(save); screen = 'results'; won ? sfx.win() : sfx.lose(); announceSecrets(S.result.newSecrets);
 }
 
 // ---------------------------------------------------------------- cookbook + secret hero powers
 function markCook(id, tb) { if (!id || save.cookbook[id]) return; save.cookbook[id] = true; S.newCards.push(id); addFloat('NEW COOKBOOK CARD: ' + DISHES[id].short, tb.cx, tb.cy - 84, C.ambL); }
 function startEating(tb, msg) {
-  tb.state = 'eating'; tb.timer = Math.max(...tb.orders.map(d => DISHES[d].eat)) * rand(.9, 1.15); addFloat(msg, tb.cx, tb.cy - 56, C.purL); ripple(tb.cx, tb.cy + 2, C.purL, 48, .35); addShake(.9, .1);
+  tb.state = 'eating'; tb.timer = Math.max(...tb.orders.map(d => DISHES[d].eat)) * rand(.9, 1.15); addFloat(msg, tb.cx, tb.cy - 56, C.purL); ripple(tb.cx, tb.cy + 2, C.purL, 48, .35); addShake(.9, .1); reactBite(tb);
 }
 function serveOne(tb, dish, viaGoose) {
   const grp = tb.group, i = seatFor(tb, dish); if (i < 0) return;
   tb.got[i] = true; tb.need--; tb.served++; grp.patience = Math.min(5, grp.patience + .75);
-  sparkle(tb.cx + (i === 0 ? -22 : 22), tb.cy - 8, 7); markCook(dish, tb);
+  sparkle(trayAt(tb, i).x, tb.cy - 8, 7); markCook(dish, tb);
   if (tb.need === 0) startEating(tb, viaGoose ? 'GOOSE DELIVERY!' : 'SERVED');
 }
 function updateHeroPowers(dt) {
@@ -1930,16 +2128,18 @@ function updateHeroPowers(dt) {
   if (bq && !S.banquetOn && !S.tables.some(t => t.state === 'ordering' && seatFor(t, bq.dish) >= 0) && !K.hands.includes(bq.dish)) { bq.dish = null; bq.portions = 0; }
 }
 // ----- called friend (boss shifts only): an autonomous helper that seats, fetches, serves and collects for a limited time
+const gameBeaten = () => (save.career.stars[19] || 0) > 0;
+const canCall = () => !!S && (S.hero === 'katniss' || gameBeaten());
 const allyPerk = () => (S.ally && !S.ally.leaving ? ALLY[S.ally.id] : null);
 const allyCalm = () => { const P = S && allyPerk(); return P && P.calm ? P.calm : 1; };
 const allyDuration = () => 30 + (S.up.phone ? 12 : 0);
 const allyChoices = () => HEROES.filter(h => h.id !== S.hero && (h.secret ? save.secrets.includes(h.id) : save.heroes.includes(h.id)));
 function openCall() {
-  if (screen !== 'play' || !S || S.ended || paused || S.calls <= 0 || S.ally) return;
+  if (screen !== 'play' || !S || S.ended || paused || S.calls <= 0 || S.ally || !canCall()) return;
   S.picking = true; paused = true; setAmbient(false); scrolls.call = { y: 0, max: 0 };
 }
 function callAlly(id) {
-  if (!S || S.calls <= 0 || S.ally || !allyChoices().some(h => h.id === id)) return;
+  if (!S || S.calls <= 0 || S.ally || !canCall() || !allyChoices().some(h => h.id === id)) return;
   S.calls--; S.picking = false; paused = false; setAmbient(true);
   const P = ALLY[id], dur = allyDuration(), h = HEROES.find(x => x.id === id);
   S.ally = { id, x: -12, y: DOOR_Y, dir: 3, t: 0, path: findPath(S.room.grid, -12, DOOR_Y, 120, DOOR_Y), hands: [], busy: 0, left: dur, total: dur, act: null, leaving: false, moving: true, name: h.name };
@@ -2103,7 +2303,7 @@ const hitBin = (x, y) => x >= BIN.x - 10 && x <= BIN.x + BIN.w + 18 && y >= BIN.
 const hitDrink = (x, y) => S.up.drink && x >= DRINK.x - 4 && x <= DRINK.x + DRINK.w + 8 && y >= DRINK.y && y <= DRINK.y + DRINK.h + 30;
 function playTap(x, y) {
   const grp = hitGroup(x, y);
-  if (grp) { S.selected = S.selected === grp ? null : grp; if (S.selected) sfx.select(); else sfx.tap(); return; }
+  if (grp) { S.selected = S.selected === grp ? null : grp; if (S.selected) { sfx.select(); sayGrp(grp, pickLine(TALK.select), { force: true }); } else sfx.tap(); return; }
   if (hitBin(x, y)) { enqueue({ type: 'bin', i: 0 }); return; }
   const tb = hitTable(x, y);
   if (tb) {
@@ -2312,15 +2512,22 @@ function drawHearts(cx, y, grp) {
     if (fill > 0) { const w = Math.max(2, Math.ceil(15 * fill)); g.drawImage(HEART_F, 0, 0, w, 14, hx, y + bob, w, 14); }
   }
 }
+// where the i-th plate of a table's order sits: pairs keep the classic two spots, bigger orders spread over one or two rows
+function trayAt(tb, i) {
+  const n = tb.orders.length;
+  if (n <= 2) return { x: tb.cx + (i === 0 ? -24 : 24), y: 0 };
+  if (n <= 4) return { x: tb.cx + (i - (n - 1) / 2) * 27, y: 0 };
+  const cols = Math.ceil(n / 2), row = i < cols ? 0 : 1, c = row ? i - cols : i;
+  return { x: tb.cx + (c - (cols - 1) / 2) * 25, y: row ? 9 : -7 };
+}
 function drawBubble(cx, by, list, reading) {
-  const dish = list[0], need = list.length, mixed = need > 1 && list[1] !== dish;
-  const w = reading ? 34 : mixed ? 68 : (need > 1 ? 52 : 38), h = reading ? 26 : 36, x0 = Math.round(cx - w / 2), y0 = by - h;
+  const ent = []; list.forEach(d => { const e = ent.find(x => x.d === d); if (e) e.n++; else ent.push({ d, n: 1 }); });
+  const w = reading ? 34 : Math.max(40, ent.length * 33 + 6), h = reading ? 26 : 36, x0 = Math.round(cx - w / 2), y0 = by - h;
   R(g, x0, y0 - 2, w, h + 4, C.out); R(g, x0 - 2, y0, w + 4, h, C.out);
   R(g, x0, y0, w, h, C.off); R(g, x0, y0 + h - 2, w, 2, C.dim); R(g, x0 + 2, y0 + 2, 4, 2, '#ffffff');
   R(g, cx - 4, by, 9, 2, C.out); R(g, cx - 2, by, 5, 2, C.dim); R(g, cx - 2, by + 2, 5, 2, C.out); R(g, cx, by + 2, 1, 2, C.dim); R(g, cx, by + 4, 2, 2, C.out);
-  if (reading) { for (let i = 0; i < 3; i++) if (Math.floor(clock * 3) % 4 > i) R(g, x0 + 8 + i * 7, y0 + 11, 4, 4, C.metalD); }
-  else if (mixed) list.forEach((d, i) => { g.drawImage(DISH_SPR[d], x0 + 6 + i * 32, y0 + 2); drawChip(g, d, x0 + 18 + i * 32, y0 + 25); });
-  else { g.drawImage(DISH_SPR[dish], x0 + 7, y0 + 2); drawChip(g, dish, x0 + 19, y0 + 25); if (need > 1) text(g, 'X' + need, x0 + 33, y0 + 9, C.metalDD); }
+  if (reading) { for (let i = 0; i < 3; i++) if (Math.floor(clock * 3) % 4 > i) R(g, x0 + 8 + i * 7, y0 + 11, 4, 4, C.metalD); return; }
+  ent.forEach((e, i) => { const ex = x0 + 4 + i * 33; g.drawImage(DISH_SPR[e.d], ex, y0 + 2); drawChip(g, e.d, ex + 12, y0 + 25); if (e.n > 1) text(g, 'X' + e.n, ex + 25, y0 + 4, C.metalDD); });
 }
 function drawTray(x, y, dish, eaten) { g.drawImage(TRAY_SPR, x - 16, y - 10); g.drawImage(eaten ? EMPTY_SPR[dish] : DISH_SPR[dish], x - 12, y - 10); }
 function drawTable(tb) {
@@ -2330,7 +2537,7 @@ function drawTable(tb) {
   if (S.room.decor) g.drawImage(LEAF_SPR[tb.i % 3], tb.cx - 15, tb.cy - 18);
   else if (cp) g.drawImage(CENTER_SPR[cp], tb.cx - 9, tb.cy - 24);
   const grp = tb.group, ty = tb.cy - 6;
-  if (['ordering', 'eating', 'done', 'tray'].includes(tb.state)) tb.orders.forEach((d, i) => { if (tb.got[i]) drawTray(tb.cx + (i === 0 ? -24 : 24), ty, d, tb.state === 'done' || tb.state === 'tray'); });
+  if (['ordering', 'eating', 'done', 'tray'].includes(tb.state)) tb.orders.forEach((d, i) => { if (tb.got[i]) { const q = trayAt(tb, i); drawTray(q.x, ty + q.y, d, tb.state === 'done' || tb.state === 'tray'); } });
   if (tb.watered && grp) g.drawImage(DISH_SPR.water, tb.cx - 12, ty - 14);
   if (tb.caked && grp) g.drawImage(tb.state === 'done' ? EMPTY_SPR.cake : DISH_SPR.cake, tb.cx - 12, ty - 2);
   if (tb.state === 'done') { const b = Math.round(Math.sin(clock * 5) * 2); g.drawImage(CHIP_SPR, tb.cx - 8, ty - 12 + b); if (Math.floor(clock * 3) % 3 === 0) R(g, tb.cx + 6, ty - 14 + b, 2, 2, '#ffffff'); }
@@ -2449,6 +2656,7 @@ function renderWorld(frozen) {
   if (ht && ht.type === 'drink') g.strokeRect(DRINK.x - 2, DRINK.y - 2, DRINK.w + 4, DRINK.h + 4);
   S.tables.forEach(drawTableUI);
   S.groups.forEach(drawGroupUI);
+  S.talk.forEach(drawSpeech);
   if (!frozen) drawMarkers();
   for (const f of floaters) { const k = f.t / f.life; if (k > .8 && Math.floor(clock * 20) % 2) continue; text(g, f.txt, f.x, f.y - k * 24, f.col, 1, 'c', C.out); }
 }
@@ -2456,7 +2664,7 @@ function blitWorld(x, y, w, h) { ctx.imageSmoothingEnabled = false; ctx.drawImag
 
 // ---------------------------------------------------------------- HUD (screen space, wraps into rows on narrow windows)
 function hudItems() {
-  const it = hudItems0(); if (S) it.splice(it.length - 2, 0, { k: 'call', w: view.UIW < 300 ? 40 : 58 }); return it;
+  const it = hudItems0(); if (S && canCall()) it.splice(it.length - 2, 0, { k: 'call', w: view.UIW < 300 ? 40 : 58 }); return it;
 }
 function hudItems0() {
   if (view.UIW < 300) { const cw = Math.max(70, view.UIW - 8 - 56); return [{ k: 'clock', w: 50 }, { k: 'credits', w: cw }, { k: 'hands', w: 64 }, { k: 'pause', w: 28 }, { k: 'mute', w: 28 }]; }
@@ -2623,7 +2831,7 @@ function renderTitle() {
 const HOW = [
   { t: 'SEATING', lines: ['DINERS WAIT BY THE DOOR. TAP A DINER, THEN TAP AN EMPTY TABLE.', 'THE COLOR ON THEIR SCHEDULE ICON MATCHES A TABLE COLOR. MATCH THEM FOR BONUS CREDITS.', 'HEARTS SHOW PATIENCE. AT ZERO THEY LEAVE HUNGRY. SOLDIERS, MEDICS, REFUGEES, KIDS AND COMMANDERS ALL WAIT DIFFERENTLY.'] },
   { t: 'SERVING', lines: ['TAP A STATION ON THE COUNTER TO GRAB A DISH, THEN TAP THE TABLE THAT ORDERED IT. EVERY DISH HAS ITS OWN SHAPE, COLOR AND NAME TAG.', 'YOU CARRY ONE DISH. THE EXTRA TRAY SLOT UPGRADE LETS YOU CARRY TWO: TAP A STATION TWICE TO GRAB TWO. PAIRS OFTEN ORDER DIFFERENT DISHES.', 'WHEN THEY FINISH, TAP THE TABLE TO COLLECT RATION CREDITS. RICHER DISHES PAY MORE BUT TAKE LONGER TO DISH UP. PORTIONS ARE FIXED. NO SECONDS.', 'THROWING FOOD IN THE WASTE BIN COSTS 5 CREDITS.'] },
-  { t: 'BOSSES AND FRIENDS', lines: ['THE LAST SHIFT OF CHAPTERS 6, 7 AND 8 IS A BOSS SHIFT. VIP PARTIES ARRIVE AND ORDER SEVERAL COURSES, ONE AFTER ANOTHER.', 'SERVE EVERY COURSE AND COLLECT AT THE END FOR A BIG BOSS BONUS. IF A BOSS PARTY WALKS OUT YOU LOSE 40 CREDITS.', 'TAP CALL OR PRESS C ON ANY SHIFT TO CALL A FRIEND. PICK ANY UNLOCKED HERO. THEY SEAT, FETCH, SERVE AND COLLECT FOR 30 SECONDS, AND EACH HAS A SPECIAL PERK.', 'CHALLENGE SHIFTS ARE STAND-ALONE SHIFTS WITH ONE STRANGE RULE EACH. CLEAR CHAPTER 1 TO TRY THEM.'] },
+  { t: 'BOSSES AND FRIENDS', lines: ['THE LAST SHIFT OF CHAPTERS 6, 7 AND 8 IS A BOSS SHIFT. VIP PARTIES ARRIVE AND ORDER SEVERAL COURSES, ONE AFTER ANOTHER.', 'SERVE EVERY COURSE AND COLLECT AT THE END FOR A BIG BOSS BONUS. IF A BOSS PARTY WALKS OUT YOU LOSE 40 CREDITS.', 'PLAYING AS KATNISS? TAP CALL OR PRESS C ON ANY SHIFT TO CALL A FRIEND. PICK ANY UNLOCKED HERO. THEY SEAT, FETCH, SERVE AND COLLECT FOR 30 SECONDS, AND EACH HAS A SPECIAL PERK. BEAT THE CAREER FINALE AND EVERY HERO CAN DO IT.', 'CHALLENGE SHIFTS ARE STAND-ALONE SHIFTS WITH ONE STRANGE RULE EACH. CLEAR CHAPTER 1 TO TRY THEM.'] },
   { t: 'BONUSES', lines: ['REPEAT THE SAME ACTION (SEAT, SERVE, COLLECT) TO BUILD A CHAIN UP TO X3.', 'EVENTS: PROPO FILMING, AIR RAID DRILLS, HUNGRY RUSHES AND, IN ENDLESS, THE CAPITOL BANQUET.', 'EARN STARS FOR UPGRADES AND DECOR. NO ONE LOST AND NOTHING WASTED EARNS A MOCKINGJAY PERFECT.', 'HEROES JOIN AS THE STORY GOES ON, AND FIVE SECRET HEROES UNLOCK FROM MILESTONES.'] },
 ];
 function renderHow() {
@@ -2700,6 +2908,12 @@ function heroCard(h, x, y, w, ht, li, onPick) {
   else if (sel) text(g, 'SELECTED', tx, y + ht - 12, C.amb);
   tapArea(x, y, w, ht, () => { sfx.select(); onPick(); }, !ok);
 }
+function callRule() {
+  const n = 30 + (save.upgrades.phone ? 12 : 0), c = 1 + (save.upgrades.radio ? 1 : 0);
+  if (selHero === 'katniss') return 'MOCKINGJAY CALL: AS KATNISS, TAP CALL (OR PRESS C) ON ANY SHIFT TO BRING IN A FRIEND OF YOUR CHOICE FOR ' + n + ' SECONDS. CALLS PER SHIFT: ' + c + '.';
+  if (gameBeaten()) return 'YOU BEAT THE CAREER, SO EVERY HERO CAN NOW TAP CALL (OR PRESS C) FOR A FRIEND: ' + n + ' SECONDS, ' + c + ' PER SHIFT.';
+  return 'ONLY KATNISS CAN CALL A FRIEND FOR NOW. BEAT THE CAREER FINALE TO LET EVERY HERO DO IT.';
+}
 function renderLevelStart() {
   uiBegin(); backdrop(); pageBegin('ls', 640);
   const d = levelDef(selLevel);
@@ -2710,7 +2924,7 @@ function renderLevelStart() {
   pGrid(d.menu, 140, 34, (id, x, y, w) => { drawDishIcon(g, id, x, y + 2, false); drawChip(g, id, x + 12, y + 24); wrap(DISHES[id].name, w - 30).slice(0, 3).forEach((s, k) => text(g, s, x + 28, y + 2 + k * 10, DISHES[id].series ? C.ambL : C.off)); }, 6);
   pText('GOAL ' + d.goal + '   EXPERT ' + d.expert + '   BEST ' + (save.career.best[selLevel] || 0), C.amb);
   pText('ROOM, CROWD AND EVENTS ARE NEW EVERY RUN.', C.mute);
-  pText('NEED A HAND? TAP CALL (OR PRESS C) DURING ANY SHIFT TO BRING IN A FRIEND OF YOUR CHOICE FOR ' + (30 + (save.upgrades.phone ? 12 : 0)) + ' SECONDS. CALLS PER SHIFT: ' + (1 + (save.upgrades.radio ? 1 : 0)) + '.', C.purL);
+  pText(callRule(), C.purL);
   if (d.boss) {
     pText('BOSS SHIFT: ' + d.boss.who + ' ARRIVES WITH ' + d.boss.parties.length + (d.boss.parties.length > 1 ? ' PARTIES' : ' PARTY') + ' THAT ORDER ' + d.boss.parties.map(p => p.courses).join(' AND ') + ' COURSES. SERVE EVERY COURSE FOR A BIG BONUS. A WALKOUT COSTS 40 CREDITS.', C.gold);
   }
@@ -2778,6 +2992,7 @@ function renderChallengeStart() {
   pGrid(d.menu, 140, 34, (id, x, y, w) => { drawDishIcon(g, id, x, y + 2, false); drawChip(g, id, x + 12, y + 24); wrap(DISHES[id].name, w - 30).slice(0, 3).forEach((s, k) => text(g, s, x + 28, y + 2 + k * 10, DISHES[id].series ? C.ambL : C.off)); }, 6);
   pText('GOAL ' + d.goal + '   EXPERT ' + d.expert + '   BEST ' + (save.challenge.best[c.id] || 0) + '   LENGTH ' + d.len + ' SECONDS', C.amb);
   diffPicker();
+  pText(callRule(), C.purL);
   pText('CHOOSE YOUR HERO', C.dim);
   pGrid(HEROES, 200, 92, (h, x, y, w, ht) => heroCard(h, x, y, w, ht, -1, () => { selHero = h.id; save.settings.hero = h.id; writeSave(save); }));
   pButtons([{ label: 'BACK', on: () => { screen = 'challenges'; } }, { label: 'UPGRADES', on: () => { upgradeBack = 'chalstart'; screen = 'upgrades'; }, amber: true }, { label: 'START SHIFT', on: () => startSession(challengeDef(selChal), selHero), primary: true }], 28, 120);
@@ -2860,6 +3075,9 @@ function renderSettings() {
   pText('SCREEN SHAKE', C.amb);
   pButtons([{ label: save.settings.shake ? 'SHAKE: ON' : 'SHAKE: OFF', on: () => { save.settings.shake = !save.settings.shake; writeSave(save); if (save.settings.shake) addShake(4, .3); }, z: 1 }], 26);
   pText('A LITTLE CAMERA KICK WHEN BIG THINGS HAPPEN. TURN IT OFF IF IT BOTHERS YOU.', C.mute);
+  pText('DINER CHATTER', C.amb);
+  pButtons([{ label: save.settings.chat ? 'CHATTER: ON' : 'CHATTER: OFF', on: () => { save.settings.chat = !save.settings.chat; writeSave(save); }, z: 1 }], 26);
+  pText('SPEECH BUBBLES WITH DISTRICT GOSSIP, JOKES AND TASTING REACTIONS.', C.mute);
   pText('SOUND', C.amb);
   pButtons([{ label: muted ? 'SOUND: OFF' : 'SOUND: ON', on: () => setMuted(!muted), z: 1 }], 26);
   pButtons([{ label: 'BACK', on: () => { screen = settingsBack; if (settingsBack === 'play') paused = true; } }], 28);
@@ -3040,7 +3258,7 @@ requestAnimationFrame(frame);
 window.PP = {
   get screen() { return screen; }, set screen(v) { screen = v; }, get S() { return S; }, get save() { return save; }, get buttons() { return buttons; }, get view() { return view; }, get gfx() { return GFX; },
   tapWorld: (x, y) => { if (screen === 'play' && !paused) playTap(x, y); }, tapUI: (x, y) => { const b = hitButton({ x, y }); if (b && !b.disabled) { b.on(); return true; } return false; },
-  levelDef, startSession, endlessDef, challengeDef, openCall, callAlly, CHALLENGES, BOSSES, ALLY, NLEV, get ally() { return S && S.ally; }, openLevel, setGfx, checkSecrets, scrolls, heroUnlocked, endSession: () => endSession(), startEvent: k => startEvent(k), get toasts() { return toasts; }, get PG() { return PG; }, get selHero() { return selHero; }, get paused() { return paused; },
+  levelDef, startSession, endlessDef, challengeDef, chooseOrders, LIGHT, openCall, callAlly, CHALLENGES, BOSSES, ALLY, NLEV, get ally() { return S && S.ally; }, openLevel, setGfx, checkSecrets, scrolls, heroUnlocked, endSession: () => endSession(), startEvent: k => startEvent(k), get toasts() { return toasts; }, get PG() { return PG; }, get selHero() { return selHero; }, get paused() { return paused; },
   setSave: s => { save = normalizeSave(s); checkSecrets(save); writeSave(save); paintedRoom = null; },
 };
 window.MJD = window.PP;
