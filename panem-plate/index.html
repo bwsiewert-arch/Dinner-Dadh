@@ -544,15 +544,27 @@ function drawDishIcon(c, id, x, y, chip = true) { c.drawImage(DISH_SPR[id], x, y
 
 // ---------------------------------------------------------------- furniture
 const TRAY_SPR = (() => { const p = new Painter(32, 20); p.shape(RF(1, 2, 30, 15, 4), ramp(C.metal)); p.shape(RR(4, 5, 24, 9, 3), ramp('#adada6'), { bias: -.2 }); return p.outline(C.out, false).canvas(); })();
-function tableSprite(col) {
-  const p = new Painter(96, 48), r = mulberry(91);
-  p.shape(RR(7, 32, 5, 13, 1), ramp(C.metalDD)); p.shape(RR(84, 32, 5, 13, 1), ramp(C.metalDD));
-  p.shape(RR(2, 24, 92, 12, 3), ramp(C.metalD));
-  p.shape(RF(2, 2, 92, 26, 6), ramp(C.metal));
-  for (let i = 0; i < 26; i++) { const x = 8 + Math.floor(r() * 78), y = 6 + Math.floor(r() * 18); p.pxIf(x, y, C.metalL); p.pxIf(x + 1, y, C.metalL); }
-  for (let y = 4; y < 27; y++) p.pxIf(48, y, C.metalD);
-  [[7, 6], [88, 6], [7, 23], [88, 23]].forEach(([x, y]) => { p.pxIf(x, y, C.metalDD); p.pxIf(x, y - 1, C.metalL); });
-  const cr = ramp(col); p.rect(38, 29, 20, 3, cr.b); p.rect(38, 29, 20, 1, cr.h); p.rect(38, 31, 20, 1, cr.s);
+// metal mess-hall tables: a brushed top with a bevel, riveted corners, a colored lip, a vented skirt and sturdy legs. big = the four-seat table
+function tableSprite(col, big) {
+  const W = big ? 120 : 96, top = big ? 44 : 28, legH = big ? 18 : 13, p = new Painter(W, top + legH + 8), r = mulberry(big ? 77 : 91), cr = ramp(col);
+  // legs, feet and a cross brace on the big table
+  [10, W - 16].forEach(x => { p.shape(RR(x, top + 2, 6, legH + 2, 1), ramp(C.metalDD)); p.rect(x + 1, top + 3, 1, legH, C.metalD); p.shape(RR(x - 2, top + legH + 3, 10, 3, 1), ramp(C.metalDD), { line: false }); });
+  if (big) p.rect(18, top + legH - 4, W - 36, 2, C.metalDD);
+  // skirt under the top, with vent slots
+  p.shape(RR(2, top - 8, W - 4, 14, 3), ramp(C.metalD));
+  for (let x = 14; x < W - 18; x += 8) { p.rect(x, top, 5, 2, C.metalDD); p.rect(x, top + 2, 5, 1, C.metalL); }
+  // the top
+  p.shape(RF(2, 2, W - 4, top - 4, 6), ramp(C.metal));
+  for (let i = 0; i < (big ? 46 : 26); i++) { const x = 8 + Math.floor(r() * (W - 20)), y = 5 + Math.floor(r() * (top - 14)); p.pxIf(x, y, C.metalL); p.pxIf(x + 1, y, C.metalL); p.pxIf(x + 2, y, C.metalL); }
+  for (let i = 0; i < (big ? 22 : 12); i++) { const x = 8 + Math.floor(r() * (W - 22)), y = 5 + Math.floor(r() * (top - 14)); p.pxIf(x, y, C.metalD); p.pxIf(x + 1, y, C.metalD); }
+  for (let x = 8; x < W - 8; x++) { p.pxIf(x, 4, C.metalL); p.pxIf(x, top - 7, C.metalD); }           // bevel lines
+  for (let y = 6; y < top - 6; y++) { p.pxIf(W / 2, y, C.metalD); if (big) { p.pxIf(W / 3, y, C.metalD); p.pxIf(2 * W / 3, y, C.metalD); } } // seams
+  [[8, 8], [W - 9, 8], [8, top - 9], [W - 9, top - 9]].forEach(([x, y]) => { p.px(x, y, C.metalDD); p.px(x, y - 1, C.metalL); p.px(x + 1, y, C.metalD); });
+  // colored lip along the front edge + end caps
+  p.rect(14, top - 5, W - 28, 2, cr.b); p.rect(14, top - 5, W - 28, 1, cr.h); p.rect(10, top - 6, 4, 4, cr.s); p.rect(W - 14, top - 6, 4, 4, cr.s);
+  // seat plaque: a dot per chair
+  p.rect(W / 2 - 9, top - 1, 18, 6, C.metalDD); p.rect(W / 2 - 9, top - 1, 18, 1, C.metalL);
+  const dots = big ? 4 : 2; for (let k = 0; k < dots; k++) p.px(W / 2 - (dots * 4 - 2) / 2 + 1 + k * 4, top + 2, cr.h);
   return p.outline(C.out).canvas();
 }
 function chairSprite(col, bench) {
@@ -564,7 +576,7 @@ function chairSprite(col, bench) {
   const cr = ramp(col); p.rect(11, 18, 6, 2, cr.b); p.rect(11, 18, 6, 1, cr.h);
   return p.outline(C.out).canvas();
 }
-const TABLE_SPR = SECT.map(c => tableSprite(c));
+const TABLE_SPR = SECT.map(c => tableSprite(c, false)), TABLE4_SPR = SECT.map(c => tableSprite(c, true));
 const CHAIR_SPR = SECT.map(c => chairSprite(c, false)), BENCH_SPR = SECT.map(c => chairSprite(c, true));
 
 // ---------------------------------------------------------------- serving stations
@@ -784,12 +796,12 @@ function paintBackdrop(c, id) {
     R(c, 520, 24, 56, 8, '#5a3a2a'); text3(c, 'BAKERY', 548 - text3W('BAKERY') / 2, 25, C.ambL);
   }
 }
-function paintTableCloth(c, style, cx, cy) {
-  const x0 = cx - 44, y0 = cy - 18, w = 88, h = 22;
+function paintTableCloth(c, style, cx, cy, big) {
+  const x0 = big ? cx - 54 : cx - 44, y0 = big ? cy - 30 : cy - 18, w = big ? 108 : 88, h = big ? 34 : 22;
   if (style === 'capitol') { R(c, x0, y0, w, h, '#f6f2e6'); R(c, x0, y0 + h - 3, w, 3, C.gold); R(c, x0, y0, w, 1, '#ffffff'); for (let x = x0; x < x0 + w; x += 6) R(c, x, y0 + h - 1, 3, 3, C.gold); }
   else if (style === 'gingham') { for (let y = 0; y < h; y += 3) for (let x = 0; x < w; x += 3) R(c, x0 + x, y0 + y, 3, 3, ((x + y) / 3) % 2 ? '#e8eef6' : '#7fa3c4'); R(c, x0, y0 + h, w, 2, '#5f83a4'); }
   else if (style === 'net') { R(c, x0, y0, w, h, '#4f9a93'); for (let x = 0; x < w; x += 6) for (let y = 0; y < h; y++) { c.fillStyle = '#8fd0c8'; c.fillRect(x0 + ((x + y) % w), y0 + y, 1, 1); c.fillRect(x0 + ((x - y + w * 2) % w), y0 + y, 1, 1); } }
-  else if (style === 'patch') { const cols = ['#9a6a48', '#6f7f8a', '#8a7a5a', '#a0524a', '#5f6b4e', '#7d6a54']; for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) R(c, x0 + i * 22, y0 + j * 11, 22, 11, cols[(i + j * 3) % 6]); for (let i = 1; i < 4; i++) for (let y = 0; y < h; y += 3) R(c, x0 + i * 22, y0 + y, 1, 2, '#f3f1e8'); }
+  else if (style === 'patch') { const cols = ['#9a6a48', '#6f7f8a', '#8a7a5a', '#a0524a', '#5f6b4e', '#7d6a54']; for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) R(c, x0 + i * w / 4, y0 + j * h / 2, w / 4, h / 2, cols[(i + j * 3) % 6]); for (let i = 1; i < 4; i++) for (let y = 0; y < h; y += 3) R(c, x0 + i * w / 4, y0 + y, 1, 2, '#f3f1e8'); }
 }
 
 // ---------------------------------------------------------------- people
@@ -962,7 +974,7 @@ function levelDef(li) {
   // chapters 1-5 climb 12 per level; the encore chapters level off, and bosses add their VIP bonuses on top
   let goal = li === 19 ? 500 : Math.round((170 + (li < 20 ? li * 12 : 228 + (li - 19) * 5) + (menu.length - 3) * 10) / 10) * 10;
   if (boss) goal = Math.round((goal * Math.pow(len / 180, .85) + boss.parties.length * 160) / 10) * 10;
-  else if (li !== 19) goal = Math.round(goal * [1.25, 1.2, 1.25, 1.2, 1.08, 1.15, 1.08, 1][ch] / 10) * 10; // bigger orders pay more, so goals rose with them
+  else if (li !== 19) goal = Math.round(goal * [1.25, 1.2, 1.25, 1.15, 1, 1, 1, 1][ch] / 10) * 10; // bigger orders pay more, so goals rose with them
   const waves = li === 19
     ? [{ name: 'GUESTS', start: 0, end: 50, gap: [7, 9], pair: .5 }, { name: 'TOASTS', start: 58, end: 120, gap: [5.2, 6.4], pair: .55 }, { name: 'RUSH', start: 126, end: 176, gap: [3.9, 4.9], pair: .65 }]
     : wavesFor(diff, len);
@@ -970,7 +982,7 @@ function levelDef(li) {
   if (boss) { waves[0].name = 'DOORS OPEN'; waves[1].name = 'FULL HOUSE'; waves[2].name = 'BOSS RUSH'; }
   return {
     mode: 'career', li, ch, l, meal, menu, goal, expert: Math.round(goal * 1.35 / 10) * 10, len, diff, waves, boss, refill: li >= 8,
-    extraP: li < 4 ? 0 : Math.min(.8, (li - 3) * .045), p4: li < 8 ? 0 : Math.min(.2, (li - 7) * .012),
+    extraP: li < 4 ? 0 : Math.min(.8, (li - 3) * .045), p4: li < 8 ? 0 : Math.min(.1, (li - 7) * .006),
     patience: 1 + diff * .25, lastCall: li === 19 ? 176 : boss ? boss.last : 146,
     event: li === 0 || boss ? null : (li === 19 ? 'propo' : (Math.random() < (ch === 0 ? .4 : .7) ? pick(['propo', 'drill', 'hungry']) : null)),
   };
@@ -1163,6 +1175,8 @@ function genRoom(def, heroId) {
   const ch = CHAPTERS[def.ch], up = save.upgrades;
   const base = def.mode === 'endless' ? randi(4, 5) : randi(ch.tables[0], ch.tables[1]);
   const n = Math.min(8, base + (up.table ? 1 : 0) + (def.li === 19 ? 1 : 0));
+  // four-seat tables appear from chapter 3 and multiply as the career goes on
+  const bigN = Math.min(n - 1, def.mode === 'endless' ? 2 : def.mode === 'challenge' ? (def.ch >= 3 ? 2 : def.ch === 2 ? 1 : 0) : def.li < 8 ? 0 : def.li < 14 ? 1 : def.li < 20 ? 2 : def.li < 26 ? 3 : 4);
   // serving stations along the counter
   const menu = def.menu.slice(), wed = def.li === 19, cakeOn = heroId === 'peeta' && def.ch === 4;
   if (cakeOn && !wed) menu.push('cake');
@@ -1176,9 +1190,10 @@ function genRoom(def, heroId) {
     slots.sort((a, b) => (a.r - b.r) * .6 + (Math.random() - .5));
     const used = slots.slice(0, n), free = slots.slice(n);
     const stagger = Math.random() < .5 ? randi(-14, 14) : 0;
-    const tables = used.map((s, i) => ({ cx: s.x + randi(-10, 10) + (s.r === 1 ? stagger : 0), cy: s.y + randi(-5, 5), col: i % 4 }));
+    const bigIdx = new Set(); while (bigIdx.size < bigN) bigIdx.add(randi(0, n - 1));
+    const tables = used.map((s, i) => ({ cx: s.x + randi(-6, 6) + (s.r === 1 ? stagger : 0), cy: s.y + randi(-5, 5), col: i % 4, big: bigIdx.has(i) }));
     const obst = [];
-    tables.forEach(t => { obst.push([t.cx - 50, t.cy - 22, 100, 46], [t.cx - 70, t.cy - 14, 28, 30], [t.cx + 42, t.cy - 14, 28, 30]); });
+    tables.forEach(t => { if (t.big) obst.push([t.cx - 56, t.cy - 32, 112, 66], [t.cx - 78, t.cy - 32, 30, 62], [t.cx + 48, t.cy - 32, 30, 62]); else obst.push([t.cx - 50, t.cy - 22, 100, 46], [t.cx - 70, t.cy - 14, 28, 30], [t.cx + 42, t.cy - 14, 28, 30]); });
     obst.push([BIN.x - 4, BIN.y - 4, BIN.w + 8, BIN.h + 8]);
     if (up.drink) obst.push([DRINK.x, 140, DRINK.w, 14]);
     if (up.podium) obst.push([PODIUM.x - 2, PODIUM.y, PODIUM.w + 4, PODIUM.h]);
@@ -1190,7 +1205,7 @@ function genRoom(def, heroId) {
     room.grid = buildGrid(room);
     const start = nearestFreeCell(room.grid, cellOf(330, 290));
     const seen = reachable(room.grid, start);
-    const need = [[24, DOOR_Y], [QX, QY[0]], [QX, QY[3]], [BIN.sx, BIN.sy], [CREW_POS[0][0], CREW_POS[0][1] - 4]].concat(xs.map(x => [x, 166])).concat(tables.map(t => [t.cx, t.cy + 38]));
+    const need = [[24, DOOR_Y], [QX, QY[0]], [QX, QY[3]], [BIN.sx, BIN.sy], [CREW_POS[0][0], CREW_POS[0][1] - 4]].concat(xs.map(x => [x, 166])).concat(tables.map(t => [t.cx, t.cy + (t.big ? 46 : 38)]));
     if (up.drink) need.push([DRINK.sx, DRINK.sy]);
     if (need.every(([x, y]) => { const c = cellOf(x, y); return !room.grid[c] && seen[c]; })) { room.start = start; return room; }
   }
@@ -1312,7 +1327,7 @@ function paintRoom(room) {
   R(c, 0, 180, 18, 64, C.out); R(c, 0, 182, 16, 60, C.metalD); R(c, 14, 182, 2, 60, C.metalL);
   // chairs or benches
   const chairs = save.upgrades.bench ? BENCH_SPR : CHAIR_SPR;
-  room.tables.forEach(t => [-56, 56].forEach(dx => c.drawImage(chairs[t.col], t.cx + dx - 14, t.cy - 16)));
+  room.tables.forEach(t => { if (t.big) [-62, 62].forEach(dx => [-29, -3].forEach(dy => c.drawImage(chairs[t.col], t.cx + dx - 14, t.cy + dy))); else [-56, 56].forEach(dx => c.drawImage(chairs[t.col], t.cx + dx - 14, t.cy - 16)); });
   // waste bin
   R(c, BIN.x - 2, BIN.y - 2, BIN.w + 4, BIN.h + 4, C.out); R(c, BIN.x, BIN.y, BIN.w, BIN.h, C.metalD); R(c, BIN.x, BIN.y, BIN.w, 12, C.metal); R(c, BIN.x, BIN.y, BIN.w, 2, C.metalL); R(c, BIN.x, BIN.y, 2, BIN.h, C.metal);
   R(c, BIN.x + 5, BIN.y + 4, BIN.w - 10, 5, C.out);
@@ -1433,7 +1448,7 @@ function startSession(def, heroId) {
     def, mode: def.mode, room, hero: heroId, up, t: 0, credits: 0, served: 0, lost: 0, wasted: 0, matches: 0, bestChain: 0, eventBonus: 0,
     groups: [], queue: [], selected: null, nextId: 1, spawnT: 1.5, wave: -1, lastCall: false, ended: false, emptyT: 0,
     chain: { kind: null, n: 0, pulse: 0 }, weights, mix, cap: up.tray ? 2 : 1,
-    tables: room.tables.map((t, i) => ({ i, cx: t.cx, cy: t.cy, col: t.col, state: 'empty', group: null, orders: [], got: [], need: 0, served: 0, timer: 0, flash: 0, watered: false, caked: false })),
+    tables: room.tables.map((t, i) => ({ i, cx: t.cx, cy: t.cy, col: t.col, big: !!t.big, cap: t.big ? 4 : 2, state: 'empty', group: null, orders: [], got: [], need: 0, served: 0, timer: 0, flash: 0, watered: false, caked: false })),
     stations: room.menu.map((d, i) => ({ i, dish: d, x: room.xs[i], portions: d === null ? 0 : d === 'cake' ? 6 : PT, max: d === null ? 8 : d === 'cake' ? 6 : PT, flash: 0, banquet: d === null })),
     talk: [], talkCD: 2, later: [], calls: 1 + (up.radio ? 1 : 0), callN: 1, ally: null, diff: save.settings.diff, credPop: 0, lastCr: 0, bossQ: def.boss ? def.boss.parties.map(p => Object.assign({ done: false }, p)) : [], bossDone: 0, bossFail: 0,
     songCD: 10, goose: null, gooseCD: 14, snowUsed: false, banquetOn: false, newCards: [],
@@ -1465,8 +1480,9 @@ function coinBurst(x, y, n = 6) {
 }
 function cleanFx(tb) {
   const cols = ['#bff3ea', '#ffffff', '#a6e0d8'];
-  parts.push({ kind: 'tflash', x: tb.cx, y: tb.cy - 4, vx: 0, vy: 0, t: 0, life: .45 });
-  parts.push({ kind: 'shine', x: tb.cx, y: tb.cy - 4, vx: 0, vy: 0, t: 0, life: .5 });
+  const bw = tb.big ? 58 : 50, bh = tb.big ? 52 : 38;
+  parts.push({ kind: 'tflash', x: tb.cx, y: tb.cy - (tb.big ? 8 : 4), bw, bh, vx: 0, vy: 0, t: 0, life: .45 });
+  parts.push({ kind: 'shine', x: tb.cx, y: tb.cy - (tb.big ? 8 : 4), bw, bh, vx: 0, vy: 0, t: 0, life: .5 });
   ripple(tb.cx, tb.cy + 2, '#bff3ea', 70, .5, .38); ripple(tb.cx, tb.cy + 2, '#ffffff', 46, .38, .38, 2);
   parts.push({ kind: 'check', x: tb.cx, y: tb.cy - 40, vx: 0, vy: -26, t: 0, life: .9 });
   sparkle(tb.cx, tb.cy - 6, 12, cols); addFloat('SPOTLESS!', tb.cx, tb.cy - 62, '#bff3ea'); addShake(1.6, .14); sfx.match();
@@ -1706,8 +1722,8 @@ function seatGroup(grp, tb) {
   S.queue.splice(S.queue.indexOf(grp), 1); assignSpots();
   grp.state = 'toTable'; grp.table = tb.i; grp.spot = -1;
   Object.assign(tb, { state: 'reserved', group: grp, served: 0, need: 0, watered: false, caked: false, banquet: false });
-  const SEATS = { 1: [[-1, 0]], 2: [[-1, 0], [1, 0]], 4: [[-1, -9], [-1, 11], [1, -9], [1, 11]] };
-  grp.members.forEach((m, j) => { const [sd, sy] = SEATS[grp.size][j]; m.side = sd; m.path = findPath(S.room.grid, m.x, m.y, tb.cx + sd * 56, tb.cy + 4 + sy); });
+  const SEATS = { 1: [[-1, 0]], 2: [[-1, 0], [1, 0]], 4: [[-1, -13], [-1, 13], [1, -13], [1, 13]] }, sx = tb.big ? 62 : 56;
+  grp.members.forEach((m, j) => { const [sd, sy] = SEATS[grp.size][j]; m.side = sd; m.path = findPath(S.room.grid, m.x, m.y, tb.cx + sd * sx, tb.cy + 4 + sy); });
   grp.patience = Math.min(5, grp.patience + 1); sfx.seat();
   if (grp.sect === tb.col) {
     const b = Math.round(MATCH_BONUS * grp.size * bonusMul()); S.credits += b; S.matches++; grp.patience = Math.min(5, grp.patience + .5);
@@ -1761,7 +1777,7 @@ function chooseOrders(size) {
     mains.push(d); orders.push(d);
   }
   const P = extraP();
-  for (let i = 0; i < size; i++) if (Math.random() < P) { const x = chooseDish(1, orders, mains[i], d => LIGHT.includes(d)); if (x) orders.push(x); }
+  for (let i = 0; i < size; i++) if (Math.random() < P * (size === 4 ? .5 : 1)) { const x = chooseDish(1, orders, mains[i], d => LIGHT.includes(d)); if (x) orders.push(x); }
   return orders;
 }
 function chooseDish(size, extra = [], exclude = null, pred = null) {
@@ -1782,7 +1798,7 @@ function chooseDish(size, extra = [], exclude = null, pred = null) {
 // ----- player actions
 function standPoint(a) {
   if (a.type === 'station') return { x: S.stations[a.i].x, y: 166 };
-  if (a.type === 'table') { const t = S.tables[a.i]; return { x: t.cx, y: t.cy + 38 }; }
+  if (a.type === 'table') { const t = S.tables[a.i]; return { x: t.cx, y: t.cy + (t.big ? 46 : 38) }; }
   if (a.type === 'drink') return { x: DRINK.sx, y: DRINK.sy };
   return { x: BIN.sx, y: BIN.sy };
 }
@@ -2005,7 +2021,7 @@ function updateSession(dt) {
   for (const tb of S.tables) {
     if (tb.flash > 0) tb.flash -= dt;
     const grp = tb.group; if (!grp) continue;
-    const pt = DINERS[grp.type].pat * (grp.size === 4 ? .92 : 1) * (S.up.bench ? 1.25 : 1) * (aura && Math.hypot(K.x - tb.cx, K.y - tb.cy) < 140 ? 1.65 : 1);
+    const pt = DINERS[grp.type].pat * (grp.size === 4 ? 1.3 : 1) * (S.up.bench ? 1.25 : 1) * (aura && Math.hypot(K.x - tb.cx, K.y - tb.cy) < 140 ? 1.65 : 1);
     if (tb.state === 'reading') { tb.timer -= dt; if (tb.timer <= 0) { tb.orders = chooseOrders(grp.size); tb.got = tb.orders.map(() => false); tb.banquet = S.banquetOn && S.stations.some(s => s.banquet && tb.orders.includes(s.dish)); tb.need = tb.orders.length; tb.served = 0; tb.state = 'ordering'; sfx.order(); if (Math.random() < .3) sayTable(tb, pickLine(TALK.order).replace('{dish}', DISHES[pick(tb.orders)].short)); } }
     else if (tb.state === 'ordering') drain(grp, dt / (8 * pt) * rate);
     else if (tb.state === 'eating') { tb.timer -= dt; if (tb.chatT > 0 && (tb.chatT -= dt) <= 0 && Math.random() < .8) { if (grp.size >= 2 && Math.random() < .55) { const d = pick(TALK.duo); if (sayTable(tb, d[0], { force: true, replace: true })) { if (d[1]) S.later.push({ at: S.t + 2.7, tb, grp, txt: d[1] }); } } else sayTable(tb, chatterFor(grp)); } if (tb.timer <= 0) finishEating(tb); }
@@ -2115,7 +2131,7 @@ function updateHeroPowers(dt) {
           if (tb.state === 'ordering' && seatFor(tb, gs.dish) >= 0) { serveOne(tb, gs.dish, true); chainAction('serve', tb.cx, tb.cy - 56); sfx.honk(); }
           else { // target already served or gone: find another table that wants this dish, else hand the portion back
             const alt = S.tables.find(t => t.state === 'ordering' && seatFor(t, gs.dish) >= 0);
-            if (alt && !gs.redirected) { gs.redirected = true; gs.ti = alt.i; gs.path = findPath(S.room.grid, gs.x, gs.y, alt.cx, alt.cy + 38); return; }
+            if (alt && !gs.redirected) { gs.redirected = true; gs.ti = alt.i; gs.path = findPath(S.room.grid, gs.x, gs.y, alt.cx, alt.cy + (alt.big ? 46 : 38)); return; }
             const st = S.stations.find(s2 => s2.dish === gs.dish); if (st) st.portions = Math.min(st.max, st.portions + 1);
           }
           gs.dish = null; gs.leaving = true; gs.path = findPath(S.room.grid, gs.x, gs.y, 24, DOOR_Y); gs.path.push({ x: -24, y: DOOR_Y });
@@ -2149,10 +2165,19 @@ function callAlly(id) {
 function allyStand(a) {
   if (a.type === 'station') return { x: S.stations[a.i].x, y: 166 };
   if (a.type === 'queue') return { x: QX + 34, y: QY[0] };
-  const t = S.tables[a.i]; return { x: t.cx, y: t.cy + 38 };
+  const t = S.tables[a.i]; return { x: t.cx, y: t.cy + (t.big ? 46 : 38) };
 }
 function allyGo(A, act) { const p = allyStand(act); A.act = act; A.path = Math.hypot(p.x - A.x, p.y - A.y) < 2 ? [] : findPath(S.room.grid, A.x, A.y, p.x, p.y); A.moving = A.path.length > 0; }
 // stations to visit for dishes that waiting tables still need (minus what the hero and the helper already hold)
+// the first waiting party that has a free table big enough; the smallest fitting table, matching color first
+function allySeatable() {
+  for (const grp of S.queue) {
+    if (grp.state !== 'queue') continue;
+    const fit = S.tables.filter(t => t.state === 'empty' && t.cap >= grp.size).sort((a, b) => (a.col === grp.sect ? 0 : 1) - (b.col === grp.sect ? 0 : 1) || a.cap - b.cap);
+    if (fit.length) return { grp, tb: fit[0] };
+  }
+  return null;
+}
 function allyWants(A) {
   const held = S.K.hands.concat(A.hands), want = [];
   S.tables.filter(t => t.state === 'ordering').sort((a, b) => a.group.patience - b.group.patience).forEach(t => remaining(t).forEach(d => {
@@ -2174,8 +2199,7 @@ function allyPlan(A, P) {
   if (serveTb) return allyGo(A, { type: 'serve', i: serveTb.i });
   if (A.hands.length) return allyGo(A, { type: 'return', i: 0 }); // nobody needs it any more: hand it back
   // 4. seat the first waiting party
-  const grp = S.queue.find(q => q.state === 'queue'), empty = S.tables.filter(t => t.state === 'empty');
-  if (grp && empty.length) return allyGo(A, { type: 'queue', i: 0 });
+  if (allySeatable()) return allyGo(A, { type: 'queue', i: 0 });
   // 5. clear a left tray
   const tray = S.tables.find(t => t.state === 'tray'); if (tray) return allyGo(A, { type: 'clear', i: tray.i });
 }
@@ -2192,7 +2216,7 @@ function allyAct(A, P) {
     const tb = S.tables[a.i]; if (tb.state === 'done' && tb.group) collectPay(tb, P);
   } else if (a.type === 'queue') {
     const grp = S.queue.find(q => q.state === 'queue');
-    if (grp) { const empty = S.tables.filter(t => t.state === 'empty'), tb = empty.find(t => t.col === grp.sect) || empty[0]; if (tb) { if (S.selected === grp) S.selected = null; seatGroup(grp, tb); } }
+    const s = allySeatable(); if (s) { if (S.selected === s.grp) S.selected = null; seatGroup(s.grp, s.tb); }
   } else if (a.type === 'clear') {
     const tb = S.tables[a.i]; if (tb.state === 'tray') { tb.state = 'empty'; sfx.clear(); cleanFx(tb); }
   } else if (a.type === 'return') {
@@ -2297,7 +2321,7 @@ const inWorld = (cx, cy) => cx >= view.wx && cy >= view.wy && cx < view.wx + W *
 
 // ---------------------------------------------------------------- input
 function hitGroup(x, y) { for (const grp of S.queue) for (const m of grp.members) if (Math.abs(x - m.x) <= 15 && y >= m.y - 48 && y <= m.y + 5) return grp; return null; }
-function hitTable(x, y) { return S.tables.find(tb => x >= tb.cx - 74 && x <= tb.cx + 74 && y >= tb.cy - 72 && y <= tb.cy + 26) || null; }
+function hitTable(x, y) { return S.tables.find(tb => x >= tb.cx - (tb.big ? 80 : 74) && x <= tb.cx + (tb.big ? 80 : 74) && y >= tb.cy - 72 && y <= tb.cy + (tb.big ? 36 : 26)) || null; }
 function hitStation(x, y) { return S.stations.find(s => s.dish && Math.abs(x - s.x) <= 32 && y >= 58 && y <= 176) || null; }
 const hitBin = (x, y) => x >= BIN.x - 10 && x <= BIN.x + BIN.w + 18 && y >= BIN.y - 10 && y <= BIN.y + BIN.h + 16;
 const hitDrink = (x, y) => S.up.drink && x >= DRINK.x - 4 && x <= DRINK.x + DRINK.w + 8 && y >= DRINK.y && y <= DRINK.y + DRINK.h + 30;
@@ -2308,7 +2332,10 @@ function playTap(x, y) {
   const tb = hitTable(x, y);
   if (tb) {
     if (S.selected) {
-      if (tb.state === 'empty') { seatGroup(S.selected, tb); S.selected = null; return; }
+      if (tb.state === 'empty') {
+        if (S.selected.size > tb.cap) { addFloat('NEEDS A 4-SEAT TABLE', tb.cx, tb.cy - 56, C.amb); sfx.error(); return; }
+        seatGroup(S.selected, tb); S.selected = null; return;
+      }
       addFloat(tb.state === 'tray' ? 'CLEAR TRAY FIRST' : 'TABLE TAKEN', tb.cx, tb.cy - 56, C.dim); sfx.error();
       if (tb.state !== 'tray') return;
     }
@@ -2492,8 +2519,8 @@ function drawSparks() {
   for (const p of parts) {
     const k = p.t / p.life, x = Math.round(p.x), y = Math.round(p.y);
     if (p.kind === 'ring') { g.globalAlpha = clamp(1.1 - k, 0, 1); g.strokeStyle = p.col; g.lineWidth = k < .5 ? 2 : 1; g.beginPath(); g.ellipse(x, y, p.r0 + (p.r1 - p.r0) * Math.sqrt(k), (p.r0 + (p.r1 - p.r0) * Math.sqrt(k)) * p.sq, 0, 0, 7); g.stroke(); g.globalAlpha = 1; continue; }
-    if (p.kind === 'tflash') { g.globalAlpha = .55 * (1 - k); R(g, x - 50, y - 18, 100, 38, '#e8fffb'); g.globalAlpha = 1; continue; }
-    if (p.kind === 'shine') { g.save(); g.beginPath(); g.rect(x - 50, y - 18, 100, 38); g.clip(); const sx = x - 70 + k * 150; g.globalAlpha = .8 * (1 - k * k); g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(sx, y + 20); g.lineTo(sx + 12, y + 20); g.lineTo(sx + 32, y - 18); g.lineTo(sx + 20, y - 18); g.closePath(); g.fill(); g.restore(); g.globalAlpha = 1; continue; }
+    if (p.kind === 'tflash') { g.globalAlpha = .55 * (1 - k); R(g, x - (p.bw || 50), y - (p.bh || 38) / 2, (p.bw || 50) * 2, p.bh || 38, '#e8fffb'); g.globalAlpha = 1; continue; }
+    if (p.kind === 'shine') { g.save(); const bw = p.bw || 50, bh = p.bh || 38; g.beginPath(); g.rect(x - bw, y - bh / 2, bw * 2, bh); g.clip(); const sx = x - bw - 20 + k * (bw * 3); g.globalAlpha = .8 * (1 - k * k); g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(sx, y + 20); g.lineTo(sx + 12, y + 20); g.lineTo(sx + 32, y - bh / 2); g.lineTo(sx + 20, y - bh / 2); g.closePath(); g.fill(); g.restore(); g.globalAlpha = 1; continue; }
     if (p.kind === 'check') { const s = k < .15 ? 1.5 - k * 3 : 1, a = clamp(2 - k * 2, 0, 1); g.globalAlpha = a; R(g, x - 10, y - 10, 20, 20, C.out); R(g, x - 8, y - 8, 16, 16, C.green); R(g, x - 8, y - 8, 16, 3, '#bfe8a8'); [[-5, 0], [-3, 2], [-1, 4], [1, 2], [3, 0], [5, -2], [7, -4]].forEach(([dx, dy]) => R(g, x + dx - 1, y + dy - 1, 3, 3, '#ffffff')); g.globalAlpha = 1; continue; }
     if (p.kind === 'coin') { const w = Math.abs(Math.sin(p.t * 14)) > .35 ? 5 : 2; g.globalAlpha = clamp(2.2 - k * 2.2, 0, 1); R(g, x - 3, y - 3, w + 2, 8, C.out); R(g, x - 2, y - 2, w, 6, C.amb); R(g, x - 2, y - 2, w, 2, C.ambL); g.globalAlpha = 1; continue; }
     if (p.kind === 'spark') { R(g, x, y, 2, 2, p.col); if (k < .4) { R(g, x - 2, y, 2, 2, p.col); R(g, x + 2, y, 2, 2, p.col); } }
@@ -2516,9 +2543,10 @@ function drawHearts(cx, y, grp) {
 function trayAt(tb, i) {
   const n = tb.orders.length;
   if (n <= 2) return { x: tb.cx + (i === 0 ? -24 : 24), y: 0 };
-  if (n <= 4) return { x: tb.cx + (i - (n - 1) / 2) * 27, y: 0 };
+  const k = tb.big ? 1.18 : 1;
+  if (n <= 4) return { x: tb.cx + (i - (n - 1) / 2) * 27 * k, y: 0 };
   const cols = Math.ceil(n / 2), row = i < cols ? 0 : 1, c = row ? i - cols : i;
-  return { x: tb.cx + (c - (cols - 1) / 2) * 25, y: row ? 9 : -7 };
+  return { x: tb.cx + (c - (cols - 1) / 2) * 25 * k, y: (row ? 9 : -7) * k };
 }
 function drawBubble(cx, by, list, reading) {
   const ent = []; list.forEach(d => { const e = ent.find(x => x.d === d); if (e) e.n++; else ent.push({ d, n: 1 }); });
@@ -2531,17 +2559,17 @@ function drawBubble(cx, by, list, reading) {
 }
 function drawTray(x, y, dish, eaten) { g.drawImage(TRAY_SPR, x - 16, y - 10); g.drawImage(eaten ? EMPTY_SPR[dish] : DISH_SPR[dish], x - 12, y - 10); }
 function drawTable(tb) {
-  g.drawImage(TABLE_SPR[tb.col], tb.cx - 48, tb.cy - 22);
+  if (tb.big) g.drawImage(TABLE4_SPR[tb.col], tb.cx - 60, tb.cy - 32); else g.drawImage(TABLE_SPR[tb.col], tb.cx - 48, tb.cy - 22);
   const cloth = decorOn('table'), cp = decorOn('center');
-  if (cloth) { paintTableCloth(g, cloth, tb.cx, tb.cy); R(g, tb.cx - 10, tb.cy + 7, 20, 3, SECT[tb.col]); }
+  if (cloth) { paintTableCloth(g, cloth, tb.cx, tb.cy - (tb.big ? 2 : 0), tb.big); R(g, tb.cx - 10, tb.cy + (tb.big ? 14 : 7), 20, 3, SECT[tb.col]); }
   if (S.room.decor) g.drawImage(LEAF_SPR[tb.i % 3], tb.cx - 15, tb.cy - 18);
-  else if (cp) g.drawImage(CENTER_SPR[cp], tb.cx - 9, tb.cy - 24);
-  const grp = tb.group, ty = tb.cy - 6;
+  else if (cp) g.drawImage(CENTER_SPR[cp], tb.cx - 9, tb.cy - (tb.big ? 32 : 24));
+  const grp = tb.group, ty = tb.cy - (tb.big ? 11 : 6);
   if (['ordering', 'eating', 'done', 'tray'].includes(tb.state)) tb.orders.forEach((d, i) => { if (tb.got[i]) { const q = trayAt(tb, i); drawTray(q.x, ty + q.y, d, tb.state === 'done' || tb.state === 'tray'); } });
   if (tb.watered && grp) g.drawImage(DISH_SPR.water, tb.cx - 12, ty - 14);
   if (tb.caked && grp) g.drawImage(tb.state === 'done' ? EMPTY_SPR.cake : DISH_SPR.cake, tb.cx - 12, ty - 2);
   if (tb.state === 'done') { const b = Math.round(Math.sin(clock * 5) * 2); g.drawImage(CHIP_SPR, tb.cx - 8, ty - 12 + b); if (Math.floor(clock * 3) % 3 === 0) R(g, tb.cx + 6, ty - 14 + b, 2, 2, '#ffffff'); }
-  if (tb.flash > 0) { g.fillStyle = 'rgba(255,250,235,' + (tb.flash * 1.4).toFixed(2) + ')'; g.fillRect(tb.cx - 46, tb.cy - 20, 92, 26); }
+  if (tb.flash > 0) { g.fillStyle = 'rgba(255,250,235,' + (tb.flash * 1.4).toFixed(2) + ')'; if (tb.big) g.fillRect(tb.cx - 56, tb.cy - 30, 112, 42); else g.fillRect(tb.cx - 46, tb.cy - 20, 92, 26); }
 }
 function drawTableUI(tb) {
   const grp = tb.group;
@@ -2553,9 +2581,10 @@ function drawTableUI(tb) {
     if (grp.boss) text(g, grp.boss.tag + ' ' + grp.boss.course + '/' + grp.boss.total, tb.cx, tb.cy + 30, C.gold, 1, 'c', C.out);
   }
   if (tb.state === 'tray') text(g, 'CLEAR', tb.cx, tb.cy - 40, C.off, 1, 'c', C.out);
-  if (S.selected && tb.state === 'empty') {
+  if (S.selected && tb.state === 'empty' && S.selected.size > tb.cap) { g.globalAlpha = .5; R(g, tb.cx - 50, tb.cy - 22, 100, 46, '#2a2430'); g.globalAlpha = 1; text(g, '2 SEATS', tb.cx, tb.cy - 8, C.dim, 1, 'c', C.out); }
+  else if (S.selected && tb.state === 'empty') {
     const match = S.selected.sect === tb.col, a = Math.floor(clock * 4) % 2 ? (match ? SECT[tb.col] : C.purL) : C.pur;
-    const x0 = tb.cx - 76, y0 = tb.cy - 26, w = 152, h = 52;
+    const x0 = tb.cx - 76 - (tb.big ? 8 : 0), y0 = tb.cy - (tb.big ? 36 : 26), w = tb.big ? 168 : 152, h = tb.big ? 72 : 52;
     [[x0, y0, 1, 1], [x0 + w - 8, y0, -1, 1], [x0, y0 + h - 2, 1, -1], [x0 + w - 8, y0 + h - 2, -1, -1]].forEach(([x, y, sx, sy]) => { R(g, x, y, 8, 2, a); R(g, sx > 0 ? x : x + 6, sy > 0 ? y : y - 6, 2, 8, a); });
     if (match) text(g, 'MATCH', tb.cx, tb.cy - 42, SECT[tb.col], 1, 'c', C.out);
   }
@@ -2612,7 +2641,7 @@ function drawMarkers() {
 }
 function sceneEntities() {
   const ents = [];
-  S.tables.forEach(tb => ents.push({ y: tb.cy + 20, f: () => drawTable(tb), shadow: [tb.cx, tb.cy + 22, 50, 7, .35] }));
+  S.tables.forEach(tb => ents.push({ y: tb.cy + (tb.big ? 30 : 20), f: () => drawTable(tb), shadow: tb.big ? [tb.cx, tb.cy + 34, 62, 8, .38] : [tb.cx, tb.cy + 22, 50, 7, .35] }));
   S.groups.forEach(gp => gp.members.forEach(m => ents.push({ y: m.y + (m.seated ? -2 : 0), f: () => drawMember(gp, m), shadow: m.seated || m.x < 4 ? null : [m.x, m.y, 13, 4.5] })));
   ents.push({ y: S.K.y + .5, f: () => drawPlayer(S.K), shadow: [S.K.x, S.K.y, 13, 4.5] });
   if (S.goose) ents.push({ y: S.goose.y, f: () => drawGoose(S.goose), shadow: [S.goose.x, S.goose.y, 10, 3.5] });
@@ -2650,7 +2679,7 @@ function renderWorld(frozen) {
   const ht = hover && !frozen && inWorld(hover.cx, hover.cy) ? hoverTarget(hover.w.x, hover.w.y) : null;
   if (hover) hover.tgt = ht;
   g.strokeStyle = C.off; g.lineWidth = 2;
-  if (ht && ht.type === 'table') g.strokeRect(ht.tb.cx - 50, ht.tb.cy - 24, 100, 38);
+  if (ht && ht.type === 'table') { if (ht.tb.big) g.strokeRect(ht.tb.cx - 58, ht.tb.cy - 34, 116, 54); else g.strokeRect(ht.tb.cx - 50, ht.tb.cy - 24, 100, 38); }
   if (ht && ht.type === 'station') g.strokeRect(ht.st.x - 32, 58, 64, 84);
   if (ht && ht.type === 'bin') g.strokeRect(BIN.x - 3, BIN.y - 3, BIN.w + 6, BIN.h + 6);
   if (ht && ht.type === 'drink') g.strokeRect(DRINK.x - 2, DRINK.y - 2, DRINK.w + 4, DRINK.h + 4);
@@ -2760,7 +2789,7 @@ function fmtClock(base, t, len) { const m = base + Math.min(30, Math.floor(t / l
 function currentHint() {
   const K = S.K;
   if (S.t < 1.2) return '';
-  if (S.selected) { const t = DINERS[S.selected.type]; return t.name + ' (' + t.note + '). ' + (S.tables.some(tb => tb.state === 'empty' && tb.col === S.selected.sect) ? 'SEAT THEM AT THE TABLE MATCHING THEIR ICON COLOR' : 'NOW TAP AN EMPTY TABLE'); }
+  if (S.selected) { const t = DINERS[S.selected.type]; return t.name + ' (' + t.note + '). ' + (S.selected.size > 2 ? 'A PARTY OF FOUR NEEDS A BIG 4-SEAT TABLE' : S.tables.some(tb => tb.state === 'empty' && tb.col === S.selected.sect) ? 'SEAT THEM AT THE TABLE MATCHING THEIR ICON COLOR' : 'NOW TAP AN EMPTY TABLE'); }
   if (S.mode !== 'career' || S.def.li >= 2) return '';
   if (S.tables.some(t => t.state === 'done')) return 'TAP A FINISHED TABLE TO COLLECT CREDITS';
   const ord = S.tables.filter(t => t.state === 'ordering');
