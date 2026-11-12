@@ -721,6 +721,8 @@ function makeIcon(kind) {
   else if (kind === 'drink') return DRINK_SPR;
   else if (kind === 'table') { p.shape(RR(2, 14, 28, 6, 2), ramp(C.metalD)); p.shape(RR(2, 6, 28, 11, 3), ramp(C.metal)); p.shape(RR(5, 20, 3, 9, 1), ramp(C.metalDD)); p.shape(RR(24, 20, 3, 9, 1), ramp(C.metalDD)); p.rect(13, 16, 6, 2, C.amb); }
   else if (kind === 'bench') { p.shape(RR(3, 16, 26, 8, 2), ramp(C.metalD)); p.shape(RR(3, 7, 26, 12, 5), ramp(C.pur)); p.px(10, 12, C.purD); p.px(21, 12, C.purD); p.shape(RR(5, 23, 3, 7, 1), ramp(C.metalDD)); p.shape(RR(24, 23, 3, 7, 1), ramp(C.metalDD)); }
+  else if (kind === 'phone') { p.shape(RR(9, 3, 14, 26, 3), ramp(C.metalD)); p.shape(RR(11, 6, 10, 15, 1), ramp('#7fc8c0')); p.rect(13, 9, 6, 1, C.off); p.rect(13, 12, 4, 1, C.off); p.shape(E(16, 25, 2.2, 2.2), ramp(C.metalL)); p.shape(POLY([[24, 6], [28, 4], [28, 10]], .3), ramp(C.amb), { line: false }); }
+  else if (kind === 'radio') { p.shape(RR(3, 12, 26, 16, 3), ramp(C.metalD)); p.shape(E(11, 20, 5, 5), ramp(C.metalL)); p.shape(E(11, 20, 2.4, 2.4), ramp(C.metalDD), { line: false }); p.rect(19, 15, 8, 2, C.off); p.rect(19, 19, 8, 1, C.dim); p.rect(19, 22, 8, 1, C.dim); p.shape(RR(22, 2, 2, 12, 1), ramp(C.metalL)); p.shape(E(23, 3, 2.4, 2.4), ramp(C.amb), { line: false }); }
   return p.outline(C.out).canvas();
 }
 
@@ -816,10 +818,12 @@ const DINERS = {
   medic: { name: 'MEDIC', note: 'PATIENT, PAYS STANDARD', pat: 1.15, pay: 1.0, look: () => ({ outfit: 'medic', top: '#e9e7de', pants: '#8d939b', hairStyle: pick(['short', 'bun', 'long']) }) },
   refugee: { name: 'REFUGEE', note: 'VERY PATIENT, PAYS LESS', pat: 1.25, pay: .85, look: () => ({ outfit: 'refugee', top: pick(['#9a6a48', '#7d6a54', '#8a7a5a', '#6f7f8a']), pants: pick(['#5a4a3e', '#4f4a44']), scarf: pick(['#a0524a', '#4f8a86', '#b0883a']), patch: pick(['#6f5a46', '#8a8070']), hairStyle: pick(['long', 'short', 'messy', 'bun']) }) },
   kid: { name: 'KID', note: 'IMPATIENT, PAYS A BIT LESS', pat: .8, pay: .9, look: () => ({ outfit: 'kid', small: true, blush: Math.random() < .6, top: pick(['#a3a9b2', '#9aa3ad']), pants: '#6f757e', hairStyle: pick(['short', 'twin', 'wavy', 'messy']) }) },
+  vip: { name: 'VIP', note: 'DEMANDING: ORDERS COURSE AFTER COURSE', pat: .9, pay: 1.7, look: () => ({ outfit: 'suit', top: pick(['#3a2a5a', '#5a2a3a', '#2a4a5a']), pants: '#25252b', shoes: '#1a1a1e', hairStyle: pick(['short', 'bun', 'buzz']) }) },
   commander: { name: 'COMMANDER', note: 'IMPATIENT, PAYS THE MOST', pat: .75, pay: 1.4, look: () => ({ outfit: 'commander', top: '#474b55', pants: '#363941', cap: Math.random() < .6 ? '#3a3d46' : null, hairStyle: pick(['short', 'buzz', 'bun']) }) },
 };
 function dinerLook(type) { return makeLook(Object.assign({ skin: pick(SKINS), hair: pick(HAIRS), eyes: pick(['#4a3a30', '#5d6a70', '#5f86b0', '#3f6a4a']) }, DINERS[type].look())); }
 
+const NLEV = 32;
 const totalStarsOf = s => Object.values(s.career.stars).reduce((a, b) => a + b, 0);
 const HEROES = [
   { id: 'katniss', name: 'KATNISS', power: 'STEADY: BALANCED SPEED, NO DRAWBACKS', ch: 0 },
@@ -842,6 +846,8 @@ const UPGRADES = [
   { id: 'drink', name: 'DRINK STATION', desc: 'WATER FOR ANY SEATED TABLE: +1.5 HEARTS', cost: 30 },
   { id: 'table', name: 'EXTRA TABLE', desc: 'ONE MORE TABLE IN EVERY ROOM', cost: 40 },
   { id: 'bench', name: 'COMFY BENCHES', desc: 'SEATED DINERS LOSE PATIENCE 20% SLOWER', cost: 30 },
+  { id: 'phone', name: 'FIELD PHONE', desc: 'A CALLED FRIEND STAYS 12 SECONDS LONGER ON BOSS SHIFTS', cost: 35 },
+  { id: 'radio', name: 'SECOND CALL', desc: 'ONE EXTRA FRIEND CALL ON EVERY BOSS SHIFT', cost: 45 },
 ];
 // cosmetic only: none of these change any gameplay number
 const DECOR_CATS = [['wall', 'WALL DECOR'], ['backdrop', 'BACKDROPS'], ['table', 'TABLE STYLES'], ['center', 'CENTERPIECES']];
@@ -885,6 +891,43 @@ const CHAPTERS = [
     story: ['NEW FACES ARRIVE IN THE HALL, TIRED AND HUNGRY.', 'HAYMITCH HELPS KEEP THE SERVING LINE MOVING.', 'BEEF STEW WITH POTATOES JOINS THE MENU.'] },
   { title: 'THE CELEBRATION', tables: [5, 6], mix: { soldier: 2, medic: 2, refugee: 2, kid: 2, commander: 1 }, hero: 'peeta', decor: true,
     story: ['THE MESS HALL IS DECORATED WITH AUTUMN BRANCHES FOR A CELEBRATION.', 'PEETA FROSTS A TIERED CAKE AND PAINTS IT WITH SUGAR FLOWERS.', 'TONIGHT THE WHOLE DISTRICT EATS TOGETHER. SERVE THEM WELL.'] },
+  { title: 'SUPPLY LINES', tables: [5, 6], mix: { soldier: 3, medic: 2, refugee: 2, kid: 1, commander: 1.5 }, crates: true,
+    story: ['NEW SHIPMENTS ARRIVE BY TRAIN, AND THE PANTRY SHELVES ARE FULL AGAIN.', 'A SURPRISE INSPECTOR IS COMING TO TASTE THE MENU, COURSE BY COURSE.', 'THE LAST SHIFT OF THE CHAPTER IS A BOSS SHIFT. YOU CAN CALL A FRIEND TO HELP FOR A LIMITED TIME.'] },
+  { title: 'HARVEST SEASON', tables: [5, 6], mix: { refugee: 2, soldier: 3, medic: 2, kid: 2, commander: 1.5 },
+    story: ['THE HARVEST IS IN, AND BASKETS OF PRODUCE LINE THE CORRIDORS.', 'A FAMOUS FOOD CRITIC HAS HEARD ABOUT THE MESS HALL AND WANTS A TABLE.', 'EVERYONE WANTS SECONDS. THERE ARE NO SECONDS.'] },
+  { title: 'THE GRAND TABLE', tables: [6, 6], mix: { soldier: 3, medic: 3, refugee: 1, kid: 1, commander: 2 }, crates: true,
+    story: ['THE LONGEST TABLE IN THE HALL IS SET FOR THE GUESTS OF HONOR.', 'EVERY STATION IS STOCKED AND EVERY FRIEND IS ON CALL.', 'THIS IS THE BIGGEST SERVICE THE MESS HALL HAS EVER SEEN.'] },
+];
+// boss shifts: VIP parties order several courses in a row. Calling a friend is allowed on these shifts only.
+const BOSSES = {
+  23: { title: 'SURPRISE INSPECTION', who: 'THE INSPECTOR', tag: 'INSPECTOR', parties: [{ at: 50, courses: 3 }], len: 200, last: 170 },
+  27: { title: 'THE HARVEST CRITIC', who: 'THE FOOD CRITIC', tag: 'CRITIC', parties: [{ at: 40, courses: 3 }, { at: 100, courses: 3 }], len: 230, last: 190 },
+  31: { title: 'THE GRAND TABLE', who: 'THE GUESTS OF HONOR', tag: 'GUEST OF HONOR', parties: [{ at: 36, courses: 3 }, { at: 92, courses: 4 }], len: 250, last: 210 },
+};
+// what each friend does when called in (speed, carry, calm = patience drain multiplier, pay = payment multiplier, heart = hearts per serve, song = hearts on arrival)
+const ALLY = {
+  katniss: { spd: 1.1, txt: 'RELIABLE: RUNS A LITTLE FASTER THAN YOU' },
+  gale: { spd: 1.4, txt: 'QUICK HANDS: A VERY FAST HELPER' },
+  prim: { calm: .75, txt: 'CALM AURA: EVERY TABLE LOSES PATIENCE 25% SLOWER' },
+  finnick: { pay: 1.3, txt: 'CHARM: EVERY PAYMENT THEY COLLECT IS 30% BIGGER' },
+  haymitch: { carry: 2, spd: .85, txt: 'TWO TRAYS: CARRIES TWO DISHES BUT WALKS SLOWLY' },
+  peeta: { heart: 1, txt: 'WARM BREAD: EVERY SERVE REFILLS 1 HEART' },
+  lucy: { song: 1.5, txt: 'OPENING SONG: +1.5 HEARTS FOR EVERY SEATED TABLE' },
+  lenore: { spd: 1.25, heart: .5, txt: 'LIGHT STEP: FAST, AND EVERY SERVE REFILLS A HALF HEART' },
+  younghaymitch: { spd: 1.55, txt: 'SPRINTER: THE FASTEST FEET IN THE HALL' },
+  youngsnow: { pay: 1.5, txt: 'SHARP EYE: EVERY PAYMENT THEY COLLECT IS 50% BIGGER' },
+  presnow: { calm: .65, txt: 'A QUIET WORD: EVERY TABLE LOSES PATIENCE 35% SLOWER' },
+};
+// challenge shifts: stand-alone rule twists, unlocked once chapter 1 is cleared
+const CHALLENGES = [
+  { id: 'pairs', name: 'DOUBLE TROUBLE', desc: 'EVERY PARTY IS A PAIR, AND EVERY PAIR WANTS TWO THINGS.', ch: 1, meal: 'lunch', goal: 410, len: 150, diff: .5, pair: 1 },
+  { id: 'sprint', name: 'SPRINT SERVICE', desc: 'ONE HUNDRED SECONDS. THE DOOR NEVER STOPS.', ch: 2, meal: 'breakfast', goal: 250, len: 100, diff: .6, gapMul: .6 },
+  { id: 'fuse', name: 'SHORT FUSE', desc: 'EVERY DINER LOSES PATIENCE TWICE AS FAST.', ch: 2, meal: 'dinner', goal: 400, len: 180, diff: .5, patience: 2.1 },
+  { id: 'brass', name: 'BRASS TABLE', desc: 'ONLY COMMANDERS WALK IN. THEY PAY THE MOST AND WAIT THE LEAST.', ch: 3, meal: 'dinner', goal: 570, len: 180, diff: .6, only: 'commander' },
+  { id: 'nursery', name: 'NURSERY HOUR', desc: 'ONLY KIDS, IN HUGE NUMBERS. THEY PAY A LITTLE LESS.', ch: 1, meal: 'breakfast', goal: 460, len: 180, diff: .6, only: 'kid', gapMul: .65 },
+  { id: 'lights', name: 'LIGHTS OUT', desc: 'THE POWER IS DOWN. SERVE BY LANTERN LIGHT.', ch: 3, meal: 'lunch', goal: 450, len: 180, diff: .6, dim: true },
+  { id: 'lean', name: 'LEAN LARDER', desc: 'ONLY 4 PORTIONS PER STATION AND NO REFILLS. NOTHING WASTED.', ch: 2, meal: 'lunch', goal: 400, len: 180, diff: .5, portions: 4 },
+  { id: 'chain', name: 'CHAIN REACTION', desc: 'CHAIN BONUSES ARE TRIPLED. KEEP REPEATING THE SAME ACTION.', ch: 3, meal: 'dinner', goal: 580, len: 180, diff: .7, chainMul: 3 },
 ];
 const ENDING = ['THE HALL FILLS WITH MUSIC AND DANCING LATE INTO THE NIGHT.', 'THANK YOU FOR SERVING THE MESS HALL. THE END.'];
 const MEAL_ORDER = ['breakfast', 'lunch', 'dinner'];
@@ -898,19 +941,32 @@ function levelMenu(li, meal, ch) {
   }
   return menu;
 }
+function wavesFor(diff, len) {
+  const f = len / 180, s = x => Math.round(x * f);
+  return [{ name: 'QUIET', start: 0, end: s(46), gap: [11 - diff * 2, 14 - diff * 2], pair: .2 + diff * .2 }, { name: 'BUSY', start: s(54), end: s(106), gap: [7.5 - diff * 1.6, 9.5 - diff * 1.6], pair: .35 + diff * .2 }, { name: 'RUSH', start: s(112), end: s(146), gap: [5.6 - diff * 1.2, 7 - diff * 1.2], pair: .5 + diff * .2 }];
+}
 function levelDef(li) {
-  const ch = Math.floor(li / 4), l = li % 4, meal = li === 19 ? 'wedding' : MEAL_ORDER[li % 3];
+  const ch = Math.floor(li / 4), l = li % 4, boss = BOSSES[li] || null, meal = li === 19 ? 'wedding' : boss ? 'dinner' : MEAL_ORDER[li % 3];
   const menu = levelMenu(li, meal, ch);
-  const diff = li / 19;
-  const goal = li === 19 ? 500 : Math.round((170 + li * 12 + (menu.length - 3) * 10) / 10) * 10;
+  const diff = li < 20 ? li / 19 : 1 + (li - 19) * .02;
+  const len = li === 19 ? 210 : boss ? boss.len : 180;
+  // chapters 1-5 climb 12 per level; the encore chapters level off, and bosses add their VIP bonuses on top
+  let goal = li === 19 ? 500 : Math.round((170 + (li < 20 ? li * 12 : 228 + (li - 19) * 5) + (menu.length - 3) * 10) / 10) * 10;
+  if (boss) goal = Math.round((goal * Math.pow(len / 180, .85) + boss.parties.length * 160) / 10) * 10;
+  const waves = li === 19
+    ? [{ name: 'GUESTS', start: 0, end: 50, gap: [7, 9], pair: .5 }, { name: 'TOASTS', start: 58, end: 120, gap: [5.2, 6.4], pair: .55 }, { name: 'RUSH', start: 126, end: 176, gap: [3.9, 4.9], pair: .65 }]
+    : wavesFor(diff, len);
+  if (boss) { waves[0].name = 'DOORS OPEN'; waves[1].name = 'FULL HOUSE'; waves[2].name = 'BOSS RUSH'; }
   return {
-    mode: 'career', li, ch, l, meal, menu, goal, expert: Math.round(goal * 1.35 / 10) * 10, len: li === 19 ? 210 : 180, diff,
-    waves: li === 19
-      ? [{ name: 'GUESTS', start: 0, end: 50, gap: [7, 9], pair: .5 }, { name: 'TOASTS', start: 58, end: 120, gap: [5.2, 6.4], pair: .55 }, { name: 'RUSH', start: 126, end: 176, gap: [3.9, 4.9], pair: .65 }]
-      : [{ name: 'QUIET', start: 0, end: 46, gap: [11 - diff * 2, 14 - diff * 2], pair: .2 + diff * .2 }, { name: 'BUSY', start: 54, end: 106, gap: [7.5 - diff * 1.6, 9.5 - diff * 1.6], pair: .35 + diff * .2 }, { name: 'RUSH', start: 112, end: 146, gap: [5.6 - diff * 1.2, 7 - diff * 1.2], pair: .5 + diff * .2 }],
-    patience: 1 + diff * .25, lastCall: li === 19 ? 176 : 146,
-    event: li === 0 ? null : (li === 19 ? 'propo' : (Math.random() < (ch === 0 ? .4 : .7) ? pick(['propo', 'drill', 'hungry']) : null)),
+    mode: 'career', li, ch, l, meal, menu, goal, expert: Math.round(goal * 1.35 / 10) * 10, len, diff, waves, boss, refill: li >= 20,
+    patience: 1 + diff * .25, lastCall: li === 19 ? 176 : boss ? boss.last : 146,
+    event: li === 0 || boss ? null : (li === 19 ? 'propo' : (Math.random() < (ch === 0 ? .4 : .7) ? pick(['propo', 'drill', 'hungry']) : null)),
   };
+}
+function challengeDef(ci) {
+  const c = CHALLENGES[ci];
+  return { mode: 'challenge', li: -1, ci, cid: c.id, name: c.name, ch: c.ch, l: 0, meal: c.meal, menu: levelMenu(40 + ci, c.meal, c.ch), goal: c.goal, expert: Math.round(c.goal * 1.35 / 10) * 10, len: c.len, diff: c.diff,
+    waves: wavesFor(c.diff, c.len), patience: c.patience || (1 + c.diff * .25), lastCall: Math.round(146 * c.len / 180), event: null, boss: null, only: c.only || null, gapMul: c.gapMul || 1, pairAll: c.pair || null, dim: !!c.dim, portions: c.portions || PORTIONS, chainMul: c.chainMul || 1 };
 }
 function endlessDef() {
   return { mode: 'endless', ch: 4, meal: 'dinner', menu: ['venison', 'peasoup', 'squash', 'fish', 'beef'], goal: 0, expert: 0, len: Infinity, diff: 0, waves: null, patience: 1, lastCall: Infinity, event: null };
@@ -926,6 +982,7 @@ function defaultSave() {
     supply: 10, upgrades: {}, heroes: ['katniss'], secrets: [], cookbook: {},
     decor: { owned: [], equipped: { wall: null, backdrop: null, table: null, center: null } },
     endless: { board: [], bestScore: 0, mostServed: 0, bestChain: 0, runs: 0, bestMinutes: 0 },
+    challenge: { stars: {}, best: {} },
     stats: { perfects: 0, shiftsPlayed: 0, customersServed: 0, customersLost: 0, totalCredits: 0, bestChainEver: 0 },
     settings: { muted: false, hero: 'katniss', gfx: 'medium' }, savedAt: null,
   };
@@ -936,8 +993,8 @@ function normalizeSave(o) {
   if (o.game === 'mess-hall-rush') return migrateOld(o);
   if (o.game !== 'mockingjay-dash' && o.game !== 'panem-plate') throw new Error('That is not a Panem Plate save code.');
   const d = defaultSave(), c = o.career || {};
-  d.career.unlocked = num(c.unlocked, 0, 20, 0);
-  for (const k of ['stars', 'best', 'perfect', 'storySeen']) if (c[k] && typeof c[k] === 'object') for (const [i, v] of Object.entries(c[k])) if (/^\d{1,2}$/.test(i) && +i < 20) d.career[k][i] = k === 'stars' ? num(v, 0, 3, 0) : k === 'best' ? num(v, -9999, 99999, 0) : !!v;
+  d.career.unlocked = num(c.unlocked, 0, NLEV, 0);
+  for (const k of ['stars', 'best', 'perfect', 'storySeen']) if (c[k] && typeof c[k] === 'object') for (const [i, v] of Object.entries(c[k])) if (/^\d{1,2}$/.test(i) && +i < NLEV) d.career[k][i] = k === 'stars' ? num(v, 0, 3, 0) : k === 'best' ? num(v, -9999, 99999, 0) : !!v;
   d.supply = num(o.supply, 0, 99999, 10);
   if (o.upgrades && typeof o.upgrades === 'object') for (const u of UPGRADES) d.upgrades[u.id] = !!o.upgrades[u.id];
   d.heroes = HEROES.filter(h => !h.secret).map(h => h.id).filter(id => id === 'katniss' || (Array.isArray(o.heroes) && o.heroes.includes(id)));
@@ -948,6 +1005,8 @@ function normalizeSave(o) {
     const eq = o.decor.equipped || {};
     for (const [cat] of DECOR_CATS) { const id = eq[cat]; d.decor.equipped[cat] = DECOR.some(x => x.id === id && x.cat === cat) && d.decor.owned.includes(id) ? id : null; }
   }
+  const cg = o.challenge || {};
+  if (cg.stars && typeof cg.stars === 'object') CHALLENGES.forEach(c => { if (cg.stars[c.id]) d.challenge.stars[c.id] = num(cg.stars[c.id], 0, 3, 0); if (cg.best && cg.best[c.id]) d.challenge.best[c.id] = num(cg.best[c.id], -9999, 99999, 0); });
   const e = o.endless || {};
   d.endless.bestScore = num(e.bestScore, 0, 9999999, 0); d.endless.mostServed = num(e.mostServed, 0, 99999, 0);
   d.endless.bestChain = num(e.bestChain, 0, 9999, 0); d.endless.runs = num(e.runs, 0, 99999, 0); d.endless.bestMinutes = num(e.bestMinutes, 0, 99999, 0);
@@ -1114,7 +1173,7 @@ function genRoom(def, heroId) {
     if (def.mode === 'career' && (ch.rubble || ch.crates)) {
       free.slice(0, randi(1, 2)).forEach(s => { const p = { kind: ch.rubble ? 'rubble' : 'crate', x: s.x + randi(-30, 30), y: s.y + randi(-6, 10) }; props.push(p); obst.push(ch.rubble ? [p.x - 20, p.y - 10, 40, 20] : [p.x - 18, p.y - 22, 36, 26]); });
     }
-    const room = { tables, obst, props, menu, xs, decor: !!ch.decor && def.li === 19, dim: !!ch.rubble && def.mode === 'career', ch: def.ch };
+    const room = { tables, obst, props, menu, xs, decor: !!ch.decor && def.li === 19, dim: (!!ch.rubble && def.mode === 'career') || !!def.dim, ch: def.ch };
     room.grid = buildGrid(room);
     const start = nearestFreeCell(room.grid, cellOf(330, 290));
     const seen = reachable(room.grid, start);
@@ -1355,18 +1414,20 @@ function startSession(def, heroId) {
   // order pattern: a fresh random weight per dish every run
   const weights = {}; room.menu.forEach(d => { if (d) weights[d] = d === 'cake' ? 0 : rand(.5, 1.6); });
   // diner mix: chapter weights with random jitter
-  const mix = {}; Object.entries(CHAPTERS[def.ch].mix).forEach(([k, v]) => mix[k] = v * rand(.5, 1.6));
+  const mix = {}; if (def.only) mix[def.only] = 1; else Object.entries(CHAPTERS[def.ch].mix).forEach(([k, v]) => mix[k] = v * rand(.5, 1.6));
+  const PT = def.portions || PORTIONS;
   S = {
     def, mode: def.mode, room, hero: heroId, up, t: 0, credits: 0, served: 0, lost: 0, wasted: 0, matches: 0, bestChain: 0, eventBonus: 0,
     groups: [], queue: [], selected: null, nextId: 1, spawnT: 1.5, wave: -1, lastCall: false, ended: false, emptyT: 0,
     chain: { kind: null, n: 0, pulse: 0 }, weights, mix, cap: up.tray ? 2 : 1,
     tables: room.tables.map((t, i) => ({ i, cx: t.cx, cy: t.cy, col: t.col, state: 'empty', group: null, orders: [], got: [], need: 0, served: 0, timer: 0, flash: 0, watered: false, caked: false })),
-    stations: room.menu.map((d, i) => ({ i, dish: d, x: room.xs[i], portions: d === null ? 0 : d === 'cake' ? 6 : PORTIONS, max: d === null ? 8 : d === 'cake' ? 6 : PORTIONS, flash: 0, banquet: d === null })),
+    stations: room.menu.map((d, i) => ({ i, dish: d, x: room.xs[i], portions: d === null ? 0 : d === 'cake' ? 6 : PT, max: d === null ? 8 : d === 'cake' ? 6 : PT, flash: 0, banquet: d === null })),
+    calls: def.boss ? 1 + (up.radio ? 1 : 0) : 0, ally: null, bossQ: def.boss ? def.boss.parties.map(p => Object.assign({ done: false }, p)) : [], bossDone: 0, bossFail: 0,
     songCD: 10, goose: null, gooseCD: 14, snowUsed: false, banquetOn: false, newCards: [],
     K: { x: (sp % GC) * CS + 8, y: ((sp / GC) | 0) * CS + 8, dir: 0, path: [], queue: [], cur: null, busy: 0, hands: [], t: 0, moving: false },
     sae: { x: 340, tx: 340, dir: 0, t: 0, ladle: 0, idle: 2, moving: false },
     door: 0, sensor: 0, ev: null, evAt: def.event ? rand(55, 100) : Infinity, nextEndless: def.mode === 'endless' ? rand(80, 120) : Infinity, refillT: 60,
-    banner: { a: def.mode === 'endless' ? 'ENDLESS DINNER SERVICE' : 'CHAPTER ' + (def.ch + 1) + ' - LEVEL ' + (def.l + 1), b: def.mode === 'endless' ? 'SERVE AS LONG AS YOU CAN. ' + STRIKES + ' LOST DINERS ENDS THE RUN' : 'EARN ' + def.goal + ' CREDITS. EXPERT: ' + def.expert, t: 0, life: 3.2 },
+    banner: { a: def.mode === 'endless' ? 'ENDLESS DINNER SERVICE' : def.mode === 'challenge' ? 'CHALLENGE: ' + def.name : def.boss ? 'BOSS SHIFT: ' + def.boss.title : 'CHAPTER ' + (def.ch + 1) + ' - LEVEL ' + (def.l + 1), b: def.mode === 'endless' ? 'SERVE AS LONG AS YOU CAN. ' + STRIKES + ' LOST DINERS ENDS THE RUN' : 'EARN ' + def.goal + ' CREDITS. EXPERT: ' + def.expert, t: 0, life: 3.2 },
   };
   if (def.li === 19) S.evAt = 62;
   parts.length = 0; floaters.length = 0;
@@ -1394,6 +1455,14 @@ function spawnGroup(pairChance) {
   const grp = { id: S.nextId++, size, type, members, state: 'enter', patience: 5, spot: -1, table: -1, shake: 0, flashT: 0, flashI: 0, angry: false, sect: pick(cols) };
   S.groups.push(grp); S.queue.push(grp); assignSpots(); S.door = 1.4; sfx.door();
 }
+function spawnBoss(p) {
+  const bd = S.def.boss, members = [];
+  for (let i = 0; i < 2; i++) members.push({ L: dinerLook('vip'), x: -12 - i * 18, y: DOOR_Y + i * 6, dir: 3, path: [], moving: false, t: Math.random() * 5, seated: false, side: -1, phase: Math.random() * 6 });
+  const cols = [...new Set(S.tables.map(t => t.col))];
+  const grp = { id: S.nextId++, size: 2, type: 'vip', members, state: 'enter', patience: 5, spot: -1, table: -1, shake: 0, flashT: 0, flashI: 0, angry: false, sect: pick(cols), boss: { tag: bd.tag, total: p.courses, course: 1, bank: 0 } };
+  S.groups.push(grp); S.queue.unshift(grp); assignSpots(); S.door = 1.4; sfx.door();
+  S.banner = { a: 'BOSS: ' + bd.who + ' ARRIVES', b: p.courses + ' COURSES. SEAT THEM FIRST.' + (S.calls > 0 && !S.ally ? ' TAP CALL FOR A FRIEND.' : ''), t: 0, life: 3.4 }; sfx.siren();
+}
 function assignSpots() {
   S.queue.forEach((grp, i) => {
     if (grp.spot === i) return; grp.spot = i;
@@ -1409,7 +1478,7 @@ function chainAction(kind, x, y) {
   ch.pulse = .5; S.bestChain = Math.max(S.bestChain, ch.n);
   const mult = Math.min(3, ch.n);
   if (mult > 1) {
-    const bonus = Math.round(CHAIN_BONUS * (mult - 1) * bonusMul() * (S.hero === 'haymitch' ? 2 : 1)); S.credits += bonus;
+    const bonus = Math.round(CHAIN_BONUS * (mult - 1) * bonusMul() * (S.hero === 'haymitch' ? 2 : 1) * (S.def.chainMul || 1)); S.credits += bonus;
     addFloat('CHAIN X' + mult + ' +' + bonus, x, y - 14, C.amb); sfx.chain(mult);
   }
 }
@@ -1434,6 +1503,7 @@ function angryLeave(grp) {
   if (grp.state === 'leave') return;
   S.lost += grp.size; sfx.lost();
   const h = groupHead(grp); addFloat('LEFT HUNGRY', h.x, h.y - 62, C.dim);
+  if (grp.boss) { S.credits -= 40; S.bossFail++; S.banner = { a: grp.boss.tag + ' WALKED OUT', b: '-40 CREDITS', t: 0, life: 2.6 }; }
   for (let i = 0; i < 8; i++) parts.push({ kind: 'puff', x: h.x + rand(-10, 10), y: h.y - 44 + rand(-6, 6), vx: rand(-16, 16), vy: rand(-24, -8), t: 0, life: rand(.5, .9) });
   const qi = S.queue.indexOf(grp); if (qi >= 0) { S.queue.splice(qi, 1); assignSpots(); }
   if (grp.table >= 0) {
@@ -1532,12 +1602,7 @@ function perform(a) {
       K.hands.splice(K.hands.indexOf('water'), 1); tb.watered = true; grp.patience = Math.min(5, grp.patience + 1.5);
       addFloat('WATER +1.5 HEARTS', tb.cx, tb.cy - 56, C.sky); sfx.water(); sparkle(tb.cx, tb.cy - 8, 6, [C.sky, C.off]); chainAction('serve', tb.cx, tb.cy - 56);
     } else if (tb.state === 'done') {
-      let earned = Math.round(tb.orders.reduce((a, d) => a + DISHES[d].value + Math.ceil(grp.patience) * 2, 0) * DINERS[grp.type].pay);
-      if (tb.banquet) { const bq = S.stations.find(s => s.banquet), b = 10 * Math.max(1, tb.orders.filter(d => bq && d === bq.dish).length); earned += b; S.eventBonus += b; }
-      if (S.hero === 'youngsnow' && grp.patience >= 4.5) { const b = 6 * grp.size; earned += b; addFloat('FULL HEARTS BONUS +' + b, tb.cx, tb.cy - 72, '#f2e4a8'); }
-      S.credits += earned; S.served += grp.size; K.busy = .3;
-      addFloat('+' + earned + ' CR', tb.cx, tb.cy - 56, C.amb); sfx.collect(); sparkle(tb.cx, tb.cy - 8, 14, [C.ambL, C.amb, C.off]);
-      tb.state = 'empty'; tb.group = null; grp.table = -1; startLeave(grp, false);
+      collectPay(tb, null); K.busy = .3;
       chainAction('collect', tb.cx, tb.cy - 56);
     } else if (tb.state === 'tray') {
       tb.state = 'empty'; K.busy = .25; sfx.clear(); addFloat('CLEARED', tb.cx, tb.cy - 56, C.off); chainAction('collect', tb.cx, tb.cy - 56);
@@ -1553,6 +1618,33 @@ function perform(a) {
     S.credits -= cost; S.wasted += food.length; K.hands = []; K.busy = .35; if (food.length) breakChain();
     addFloat(cost ? '-' + cost + ' WASTE' : 'POURED OUT', K.x, K.y - 60, C.purL); sfx.waste();
   }
+}
+
+const courseValue = (tb, grp) => Math.round(tb.orders.reduce((a, d) => a + DISHES[d].value + Math.ceil(grp.patience) * 2, 0) * DINERS[grp.type].pay);
+// pays out a finished table; A is the helper perk table when a called friend is collecting
+function collectPay(tb, A) {
+  const grp = tb.group; let earned = courseValue(tb, grp) + (grp.boss ? grp.boss.bank : 0);
+  if (tb.banquet) { const bq = S.stations.find(s => s.banquet), b = 10 * Math.max(1, tb.orders.filter(d => bq && d === bq.dish).length); earned += b; S.eventBonus += b; }
+  if (S.hero === 'youngsnow' && grp.patience >= 4.5) { const b = 6 * grp.size; earned += b; addFloat('FULL HEARTS BONUS +' + b, tb.cx, tb.cy - 72, '#f2e4a8'); }
+  if (A && A.pay) earned = Math.round(earned * A.pay);
+  if (grp.boss) {
+    const b = grp.boss.total * 35; earned += b; S.eventBonus += b; S.bossDone++;
+    addFloat(grp.boss.tag + ' SATISFIED +' + b, tb.cx, tb.cy - 88, C.gold); sfx.unlock(); S.banner = { a: grp.boss.tag + ' SATISFIED', b: 'BOSS BONUS +' + b + ' CREDITS', t: 0, life: 2.8 };
+  }
+  S.credits += earned; S.served += grp.size;
+  addFloat('+' + earned + ' CR', tb.cx, tb.cy - 56, C.amb); sfx.collect(); sparkle(tb.cx, tb.cy - 8, 14, [C.ambL, C.amb, C.off]);
+  tb.state = 'empty'; tb.group = null; grp.table = -1; startLeave(grp, false);
+}
+// a finished plate: boss parties move on to the next course, everyone else is ready to pay
+function finishEating(tb) {
+  const grp = tb.group, b = grp.boss;
+  if (b && b.course < b.total) {
+    b.bank += courseValue(tb, grp); b.course++;
+    tb.orders = chooseOrders(grp.size); tb.got = tb.orders.map(() => false); tb.need = grp.size; tb.served = 0; tb.state = 'ordering'; tb.watered = false; tb.caked = false;
+    grp.patience = Math.min(5, grp.patience + 1.5);
+    addFloat('COURSE ' + b.course + ' OF ' + b.total, tb.cx, tb.cy - 72, C.gold); sfx.order(); return;
+  }
+  tb.state = 'done'; sfx.done();
 }
 
 // ----- events
@@ -1631,10 +1723,11 @@ function updateSession(dt) {
   if (!S.ev && S.t >= S.evAt) { startEvent(S.def.event); S.evAt = Infinity; }
   if (endless && !S.ev && S.t >= S.nextEndless) { startEvent(pick(['propo', 'drill', 'hungry', 'banquet', 'banquet'])); S.nextEndless = S.t + rand(90, 130); }
   updateHeroPowers(dt);
+  updateAlly(dt);
   updateEvent(dt);
   const drill = S.ev && S.ev.kind === 'drill';
   // endless refills
-  if (endless) { S.refillT -= dt; if (S.refillT <= 0) { S.refillT = 60; S.stations.forEach(s => s.portions = Math.min(s.max, s.portions + 6)); addFloat('SAE BRINGS A FRESH BATCH', 340, 150, C.amb); } }
+  if (endless || S.def.refill) { S.refillT -= dt; if (S.refillT <= 0) { S.refillT = endless ? 60 : 50; const n = endless ? 6 : 4; S.stations.forEach(s => { if (s.dish) s.portions = Math.min(s.max, s.portions + n); }); addFloat('SAE BRINGS A FRESH BATCH', 340, 150, C.amb); } }
   // spawning by wave
   const wi = currentWave();
   if (!endless && wi !== S.wave && wi >= 0) {
@@ -1646,12 +1739,13 @@ function updateSession(dt) {
     if (S.spawnT <= 0) {
       let gap, pair;
       if (endless) { gap = Math.max(2.6, 8.5 - minutes * .85) * rand(.85, 1.15); pair = Math.min(.75, .3 + minutes * .06); }
-      else { const w = S.def.waves[wi]; gap = rand(w.gap[0], w.gap[1]); pair = w.pair; }
+      else { const w = S.def.waves[wi]; gap = rand(w.gap[0], w.gap[1]) * (S.def.gapMul || 1); pair = S.def.pairAll || w.pair; }
       if (S.queue.length < QY.length) { spawnGroup(pair); S.spawnT = gap; } else S.spawnT = 1.5;
     }
   }
+  for (const p of S.bossQ) if (!p.done && S.t >= p.at && !drill) { if (S.queue.length < QY.length) { spawnBoss(p); p.done = true; } else p.at = S.t + 1.5; }
   if (!endless && S.t >= S.def.lastCall && !S.lastCall) { S.lastCall = true; S.banner = { a: 'LAST CALL', b: 'NO NEW DINERS. FINISH UP', t: 0, life: 2.6 }; sfx.bell(); }
-  const rate = S.def.patience * (endless ? 1 + minutes * .07 : 1) * (wi === 2 && !endless ? 1.1 : 1);
+  const rate = S.def.patience * (endless ? 1 + minutes * .07 : 1) * (wi === 2 && !endless ? 1.1 : 1) * allyCalm();
   const K = S.K, aura = S.hero === 'prim';
   // groups
   for (const grp of S.groups.slice()) {
@@ -1680,7 +1774,7 @@ function updateSession(dt) {
     const pt = DINERS[grp.type].pat * (S.up.bench ? 1.25 : 1) * (aura && Math.hypot(K.x - tb.cx, K.y - tb.cy) < 140 ? 1.65 : 1);
     if (tb.state === 'reading') { tb.timer -= dt; if (tb.timer <= 0) { tb.orders = chooseOrders(grp.size); tb.got = tb.orders.map(() => false); tb.banquet = S.banquetOn && S.stations.some(s => s.banquet && tb.orders.includes(s.dish)); tb.need = grp.size; tb.served = 0; tb.state = 'ordering'; sfx.order(); } }
     else if (tb.state === 'ordering') drain(grp, dt / (8 * pt) * rate);
-    else if (tb.state === 'eating') { tb.timer -= dt; if (tb.timer <= 0) { tb.state = 'done'; sfx.done(); } }
+    else if (tb.state === 'eating') { tb.timer -= dt; if (tb.timer <= 0) finishEating(tb); }
     else if (tb.state === 'done') drain(grp, dt / (10 * pt) * rate);
   }
   // player
@@ -1712,6 +1806,14 @@ function endSession() {
     S.result.newSecrets = checkSecrets(save).filter(h => !secretsBefore.includes(h)); S.result.newCards = S.newCards;
     writeSave(save); screen = 'results'; S.credits > 0 ? sfx.win() : sfx.lose(); announceSecrets(S.result.newSecrets); return;
   }
+  if (S.mode === 'challenge') {
+    const d = S.def, won = S.credits >= d.goal; let stars = 0; if (won) stars = (S.credits >= d.expert && S.lost === 0) ? 3 : (S.lost <= 2 ? 2 : 1);
+    const cs = save.challenge, prev = cs.stars[d.cid] || 0, supply = Math.max(0, stars - prev) * 4;
+    if (stars > prev) cs.stars[d.cid] = stars; cs.best[d.cid] = Math.max(cs.best[d.cid] || 0, S.credits); save.supply += supply;
+    S.result = { won, stars, perfect: false, supply, newBest: stars > prev, best: Math.max(prev, stars), newHeroes: [], finale: false };
+    S.result.newSecrets = checkSecrets(save).filter(h => !secretsBefore.includes(h)); S.result.newCards = S.newCards;
+    writeSave(save); screen = 'results'; won ? sfx.win() : sfx.lose(); announceSecrets(S.result.newSecrets); return;
+  }
   const d = S.def, won = S.credits >= d.goal;
   let stars = 0; if (won) stars = (S.credits >= d.expert && S.lost === 0) ? 3 : (S.lost <= 2 ? 2 : 1);
   const perfect = won && S.lost === 0 && S.wasted === 0 && S.served > 0;
@@ -1722,7 +1824,7 @@ function endSession() {
   if (perfect) { c.perfect[d.li] = true; st.perfects++; }
   save.supply += supply;
   const heroesBefore = save.heroes.slice();
-  if (won && d.li >= c.unlocked) c.unlocked = Math.min(20, d.li + 1);
+  if (won && d.li >= c.unlocked) c.unlocked = Math.min(NLEV, d.li + 1);
   syncHeroes(save);
   S.result = { won, stars, perfect, supply, newBest: stars > prev, best: Math.max(prev, stars), newHeroes: save.heroes.filter(h => !heroesBefore.includes(h)), finale: won && d.li === 19 };
   S.result.newSecrets = checkSecrets(save).filter(h => !secretsBefore.includes(h)); S.result.newCards = S.newCards;
@@ -1787,6 +1889,91 @@ function updateHeroPowers(dt) {
   const bq = S.stations.find(s => s.banquet && s.dish);
   if (bq && !S.banquetOn && !S.tables.some(t => t.state === 'ordering' && seatFor(t, bq.dish) >= 0) && !K.hands.includes(bq.dish)) { bq.dish = null; bq.portions = 0; }
 }
+// ----- called friend (boss shifts only): an autonomous helper that seats, fetches, serves and collects for a limited time
+const allyPerk = () => (S.ally && !S.ally.leaving ? ALLY[S.ally.id] : null);
+const allyCalm = () => { const P = S && allyPerk(); return P && P.calm ? P.calm : 1; };
+const allyDuration = () => 30 + (S.up.phone ? 12 : 0);
+const allyChoices = () => HEROES.filter(h => h.id !== S.hero && (h.secret ? save.secrets.includes(h.id) : save.heroes.includes(h.id)));
+function openCall() {
+  if (screen !== 'play' || !S || S.ended || paused || !S.def.boss || S.calls <= 0 || S.ally) return;
+  S.picking = true; paused = true; setAmbient(false); scrolls.call = { y: 0, max: 0 };
+}
+function callAlly(id) {
+  if (!S || S.calls <= 0 || S.ally || !allyChoices().some(h => h.id === id)) return;
+  S.calls--; S.picking = false; paused = false; setAmbient(true);
+  const P = ALLY[id], dur = allyDuration(), h = HEROES.find(x => x.id === id);
+  S.ally = { id, x: -12, y: DOOR_Y, dir: 3, t: 0, path: findPath(S.room.grid, -12, DOOR_Y, 120, DOOR_Y), hands: [], busy: 0, left: dur, total: dur, act: null, leaving: false, moving: true, name: h.name };
+  S.banner = { a: 'CALLING ' + h.name, b: P.txt, t: 0, life: 3 }; sfx.unlock(); S.door = 1.4;
+  if (P.song) S.tables.forEach(tb => { if (tb.group && ['reading', 'ordering', 'eating', 'done'].includes(tb.state)) { tb.group.patience = Math.min(5, tb.group.patience + P.song); sparkle(tb.cx, tb.cy - 40, 5, [C.purL, C.off]); } });
+}
+function allyStand(a) {
+  if (a.type === 'station') return { x: S.stations[a.i].x, y: 166 };
+  if (a.type === 'queue') return { x: QX + 34, y: QY[0] };
+  const t = S.tables[a.i]; return { x: t.cx, y: t.cy + 38 };
+}
+function allyGo(A, act) { const p = allyStand(act); A.act = act; A.path = Math.hypot(p.x - A.x, p.y - A.y) < 2 ? [] : findPath(S.room.grid, A.x, A.y, p.x, p.y); A.moving = A.path.length > 0; }
+// stations to visit for dishes that waiting tables still need (minus what the hero and the helper already hold)
+function allyWants(A) {
+  const held = S.K.hands.concat(A.hands), want = [];
+  S.tables.filter(t => t.state === 'ordering').sort((a, b) => a.group.patience - b.group.patience).forEach(t => remaining(t).forEach(d => {
+    const k = held.indexOf(d); if (k >= 0) { held.splice(k, 1); return; }
+    const st = S.stations.find(s => s.dish === d && s.portions > 0); if (st) want.push(st);
+  }));
+  return want;
+}
+function allyPlan(A, P) {
+  const cap = P.carry || 1, want = allyWants(A), canFetch = A.hands.length < cap && want.length > 0;
+  const serveTb = A.hands.length ? S.tables.filter(t => t.state === 'ordering' && A.hands.some(d => seatFor(t, d) >= 0)).sort((a, b) => a.group.patience - b.group.patience)[0] : null;
+  // 1. carrying something a table is waiting on (a two-tray carrier fetches a second dish first)
+  if (serveTb && !(canFetch && cap > 1)) return allyGo(A, { type: 'serve', i: serveTb.i });
+  // 2. collect a finished table
+  const done = S.tables.filter(t => t.state === 'done').sort((a, b) => a.group.patience - b.group.patience)[0];
+  if (done && !A.hands.length) return allyGo(A, { type: 'collect', i: done.i });
+  // 3. fetch a dish a table is waiting for
+  if (canFetch) return allyGo(A, { type: 'station', i: want[0].i });
+  if (serveTb) return allyGo(A, { type: 'serve', i: serveTb.i });
+  if (A.hands.length) return allyGo(A, { type: 'return', i: 0 }); // nobody needs it any more: hand it back
+  // 4. seat the first waiting party
+  const grp = S.queue.find(q => q.state === 'queue'), empty = S.tables.filter(t => t.state === 'empty');
+  if (grp && empty.length) return allyGo(A, { type: 'queue', i: 0 });
+  // 5. clear a left tray
+  const tray = S.tables.find(t => t.state === 'tray'); if (tray) return allyGo(A, { type: 'clear', i: tray.i });
+}
+function allyAct(A, P) {
+  const a = A.act, keep = Object.assign({}, S.chain); A.busy = .35; A.dir = a.type === 'station' ? 1 : A.dir;
+  if (a.type === 'station') {
+    const st = S.stations[a.i];
+    if (st.dish && st.portions > 0 && A.hands.length < (P.carry || 1)) { st.portions--; st.flash = .4; A.hands.push(st.dish); A.busy = DISHES[st.dish].prep * .6; S.sae.tx = st.x + 30; S.sae.ladle = .6; S.sensor = .7; sfx.pickup(); }
+  } else if (a.type === 'serve') {
+    const tb = S.tables[a.i]; let n = 0;
+    if (tb.state === 'ordering') for (let k = A.hands.length - 1; k >= 0; k--) { if (seatFor(tb, A.hands[k]) < 0) continue; const d = A.hands.splice(k, 1)[0]; serveOne(tb, d, false); if (P.heart && tb.group) tb.group.patience = Math.min(5, tb.group.patience + P.heart); n++; }
+    if (n) sfx.serve();
+  } else if (a.type === 'collect') {
+    const tb = S.tables[a.i]; if (tb.state === 'done' && tb.group) collectPay(tb, P);
+  } else if (a.type === 'queue') {
+    const grp = S.queue.find(q => q.state === 'queue');
+    if (grp) { const empty = S.tables.filter(t => t.state === 'empty'), tb = empty.find(t => t.col === grp.sect) || empty[0]; if (tb) { if (S.selected === grp) S.selected = null; seatGroup(grp, tb); } }
+  } else if (a.type === 'clear') {
+    const tb = S.tables[a.i]; if (tb.state === 'tray') { tb.state = 'empty'; sfx.clear(); addFloat('CLEARED', tb.cx, tb.cy - 56, C.off); }
+  } else if (a.type === 'return') {
+    A.hands.forEach(d => { const st = S.stations.find(s => s.dish === d); if (st) st.portions = Math.min(st.max, st.portions + 1); }); A.hands = [];
+  }
+  S.chain = keep; // helpers never touch the hero's chain
+}
+function updateAlly(dt) {
+  const A = S.ally; if (!A) return;
+  const P = ALLY[A.id]; A.t += dt; A.left -= dt;
+  if (A.left <= 0 && !A.leaving) {
+    A.leaving = true; A.act = null; A.hands.forEach(d => { const st = S.stations.find(s => s.dish === d); if (st) st.portions = Math.min(st.max, st.portions + 1); }); A.hands = [];
+    A.path = findPath(S.room.grid, A.x, A.y, 24, DOOR_Y); A.path.push({ x: -20, y: DOOR_Y }); A.moving = true; addFloat(A.name + ' HEADS OUT', A.x, A.y - 70, C.dim);
+  }
+  if (A.busy > 0) { A.busy -= dt; A.moving = false; return; }
+  if (A.path.length) { moveAgent(A, dt, 150 * (P.spd || 1)); if (A.path.length) return; }
+  if (A.leaving) { S.ally = null; return; }
+  if (A.act) { allyAct(A, P); A.act = null; return; }
+  A.moving = false; A.think = (A.think || 0) - dt;
+  if (A.think <= 0) { A.think = .25; allyPlan(A, P); }
+}
 function announceSecrets(ids) { ids.forEach((id, i) => setTimeout(() => { showToast('SECRET HERO UNLOCKED: ' + HEROES.find(h => h.id === id).name); sfx.unlock(); }, 600 + i * 2300)); }
 
 // ---------------------------------------------------------------- shell state
@@ -1838,7 +2025,7 @@ mOk.onclick = () => {
     try {
       const s = normalizeSave(JSON.parse(mArea.value.trim()));
       save = s; checkSecrets(save); writeSave(save); muted = save.settings.muted; selHero = save.settings.hero; GFX = save.settings.gfx; paintedRoom = null;
-      mMsg.textContent = 'SAVE LOADED: ' + Math.min(20, save.career.unlocked) + ' LEVELS CLEARED, ' + totalStars() + ' STARS.' + (s.migratedFrom ? ' (CONVERTED FROM MESS HALL RUSH)' : '');
+      mMsg.textContent = 'SAVE LOADED: ' + Math.min(NLEV, save.career.unlocked) + ' LEVELS CLEARED, ' + totalStars() + ' STARS.' + (s.migratedFrom ? ' (CONVERTED FROM MESS HALL RUSH)' : '');
       sfx.collect(); setTimeout(closeModal, 1100);
     } catch (e) { mMsg.textContent = e instanceof SyntaxError ? 'That code is not valid JSON. Check that you pasted all of it.' : e.message; sfx.error(); }
   }
@@ -1944,7 +2131,8 @@ window.addEventListener('keydown', e => {
     else if (e.key === 'Enter') submitInitials();
     return;
   }
-  if ((e.key === 'Escape' || e.key === 'p') && screen === 'play') { paused = !paused; setAmbient(!paused); }
+  if ((e.key === 'c' || e.key === 'C') && screen === 'play') openCall();
+  else if ((e.key === 'Escape' || e.key === 'p') && screen === 'play') { paused = !paused; if (!paused && S) S.picking = false; setAmbient(!paused); }
   if (e.key === 'm') setMuted(!muted);
   const st = scrolls[curPage]; if (st && isPage()) { if (e.key === 'ArrowDown' || e.key === 'PageDown') st.y = clamp(st.y + (e.key === 'PageDown' ? view.UIH * .8 : 30), 0, st.max || 0); if (e.key === 'ArrowUp' || e.key === 'PageUp') st.y = clamp(st.y - (e.key === 'PageUp' ? view.UIH * .8 : 30), 0, st.max || 0); }
   if (screen === 'story' && (e.key === ' ' || e.key === 'Enter')) storyNext && storyNext();
@@ -2110,6 +2298,7 @@ function drawTableUI(tb) {
     if (tb.state === 'reading') drawBubble(tb.cx, tb.cy - 58, [], true);
     if (tb.state === 'ordering') drawBubble(tb.cx, tb.cy - 58, remaining(tb), false);
     if (tb.state === 'done') text(g, 'PAY', tb.cx, tb.cy - 68, C.amb, 2, 'c', C.out);
+    if (grp.boss) text(g, grp.boss.tag + ' ' + grp.boss.course + '/' + grp.boss.total, tb.cx, tb.cy + 30, C.gold, 1, 'c', C.out);
   }
   if (tb.state === 'tray') text(g, 'CLEAR', tb.cx, tb.cy - 40, C.off, 1, 'c', C.out);
   if (S.selected && tb.state === 'empty') {
@@ -2124,6 +2313,7 @@ function drawGroupUI(grp) {
   const h = groupHead(grp); if (h.x < 8) return;
   drawHearts(QX, h.y - 62, grp);
   g.drawImage(TATTOO_SPR[grp.sect], QX + 40, h.y - 63 + Math.round(Math.sin(clock * 4 + grp.id)));
+  if (grp.boss) text(g, 'BOSS: ' + grp.boss.tag, QX, h.y - 80, C.gold, 1, 'c', C.out);
   if (S.selected === grp) {
     const a = Math.floor(clock * 6) % 2 ? C.purL : C.pur;
     grp.members.forEach(m => { const x = Math.round(m.x), y = Math.round(m.y) - 74; R(g, x - 5, y, 11, 2, a); R(g, x - 3, y + 2, 7, 2, a); R(g, x - 1, y + 4, 3, 2, a); });
@@ -2150,6 +2340,16 @@ function drawGoose(gs) {
   if (flip) { g.save(); g.translate(x + 13, y - 22); g.scale(-1, 1); g.drawImage(GOOSE_SPR[f], 0, 0); g.restore(); } else g.drawImage(GOOSE_SPR[f], x - 13, y - 22);
   if (gs.dish) g.drawImage(DISH_SPR[gs.dish], x - 12, y - 34);
 }
+function drawAlly(A) {
+  const x = Math.round(A.x), y = Math.round(A.y), bob = A.moving && Math.floor(A.t * 8) % 2 ? -1 : 0;
+  const held = () => A.hands.forEach((d, i) => g.drawImage(DISH_SPR[d], x + (i ? 5 : -29), y - 28 + bob));
+  if (A.dir === 1) held();
+  drawChar(heroLook(A.id), A.x, A.y, A.dir, A.t, A.moving, { mood: 'h' });
+  if (A.dir !== 1) held();
+  const w = 34, k = clamp(A.left / A.total, 0, 1);
+  R(g, x - w / 2 - 1, y - 72, w + 2, 7, C.out); R(g, x - w / 2, y - 71, Math.max(0, Math.round(w * k)), 5, k < .25 ? C.red : C.purL);
+  text(g, A.name.split(' ')[0], x, y - 82, C.off, 1, 'c', C.out);
+}
 function drawMarkers() {
   const K = S.K, list = (K.cur ? [K.cur] : []).concat(K.queue);
   list.forEach((a, i) => {
@@ -2164,6 +2364,7 @@ function sceneEntities() {
   S.groups.forEach(gp => gp.members.forEach(m => ents.push({ y: m.y + (m.seated ? -2 : 0), f: () => drawMember(gp, m), shadow: m.seated || m.x < 4 ? null : [m.x, m.y, 13, 4.5] })));
   ents.push({ y: S.K.y + .5, f: () => drawPlayer(S.K), shadow: [S.K.x, S.K.y, 13, 4.5] });
   if (S.goose) ents.push({ y: S.goose.y, f: () => drawGoose(S.goose), shadow: [S.goose.x, S.goose.y, 10, 3.5] });
+  if (S.ally) ents.push({ y: S.ally.y + .5, f: () => drawAlly(S.ally), shadow: [S.ally.x, S.ally.y, 13, 4.5] });
   S.room.props.forEach(p => ents.push({ y: p.y + 6, f: () => p.kind === 'rubble' ? g.drawImage(RUBBLE_SPR, p.x - 20, p.y - 12) : g.drawImage(CRATE_SPR, p.x - 18, p.y - 30), shadow: [p.x, p.y + 4, 20, 5] }));
   if (S.up.podium) ents.push({ y: PODIUM.y + 44, f: () => g.drawImage(PODIUM_SPR, PODIUM.x, PODIUM.y), shadow: [PODIUM.x + 17, PODIUM.y + 44, 16, 4] });
   if (S.up.drink) ents.push({ y: 148, f: () => g.drawImage(DRINK_SPR, DRINK.x, DRINK.y), shadow: [DRINK.x + 22, 146, 20, 4] });
@@ -2210,6 +2411,9 @@ function blitWorld(x, y, w, h) { ctx.imageSmoothingEnabled = false; ctx.drawImag
 
 // ---------------------------------------------------------------- HUD (screen space, wraps into rows on narrow windows)
 function hudItems() {
+  const it = hudItems0(); if (S && S.def.boss) it.splice(it.length - 2, 0, { k: 'call', w: view.UIW < 300 ? 40 : 58 }); return it;
+}
+function hudItems0() {
   if (view.UIW < 300) { const cw = Math.max(70, view.UIW - 8 - 56); return [{ k: 'clock', w: 50 }, { k: 'credits', w: cw }, { k: 'hands', w: 64 }, { k: 'pause', w: 28 }, { k: 'mute', w: 28 }]; }
   if (view.UIW < 560) return [{ k: 'clock', w: 50 }, { k: 'wave', w: 50 }, { k: 'credits', w: 150 }, { k: 'hands', w: 64 }, { k: 'stats', w: 84 }, { k: 'pause', w: 28 }, { k: 'mute', w: 28 }];
   return [{ k: 'clock', w: 58 }, { k: 'label', w: 52 }, { k: 'wave', w: 66 }, { k: 'credits', w: 196 }, { k: 'hands', w: 64 }, { k: 'stats', w: 92 }, { k: 'pause', w: 28 }, { k: 'mute', w: 28 }];
@@ -2245,6 +2449,11 @@ function drawHUD() {
     const w = textW(s) + 12, x = view.UIW - w - 4, y = (ch.n >= 1 && ch.kind && view.UIW < textW(s) + 220) ? yb + 22 : yb;
     R(g, x - 2, y, w + 4, 18, C.out); R(g, x, y + 2, w, 14, 'rgba(36,36,34,.95)'); text(g, s, x + 6, y + 6, col);
   }
+  const bg = S.groups.find(gp => gp.boss && gp.state !== 'leave');
+  if (bg) {
+    const s = bg.boss.tag + ' COURSE ' + bg.boss.course + '/' + bg.boss.total + (S.bossQ.some(p => !p.done) ? '  +' + S.bossQ.filter(p => !p.done).length + ' MORE' : ''), w = textW(s) + 12, y = (ch.n >= 1 && ch.kind) ? yb + 22 : yb;
+    R(g, 2, y, w + 4, 18, C.out); R(g, 4, y + 2, w, 14, 'rgba(36,36,34,.95)'); text(g, s, 10, y + 6, C.gold);
+  }
   // schedule band
   if (!view.botH) return;
   const by = view.UIH - view.botH;
@@ -2264,7 +2473,7 @@ function hudItem(k, x, y, w, endless) {
     g.fillStyle = C.dim; g.beginPath(); g.arc(x + 9, y + 11, 7, 0, 7); g.fill(); R(g, x + 8, y + 6, 2, 6, C.out); R(g, x + 8, y + 10, 5, 2, C.out);
     const clk = endless ? Math.floor(S.t / 60) + ':' + String(Math.floor(S.t % 60)).padStart(2, '0') : fmtClock(MEAL_TIME[S.def.meal], S.t, S.def.len);
     text(g, clk, x + 20, y + 8, S.lastCall && Math.floor(clock * 2) % 2 ? C.amb : C.off);
-  } else if (k === 'label') text(g, endless ? 'ENDLESS' : 'LV ' + (S.def.ch + 1) + '-' + (S.def.l + 1), x, y + 8, C.dim);
+  } else if (k === 'label') text(g, endless ? 'ENDLESS' : S.mode === 'challenge' ? 'CHAL' : (S.def.boss ? 'BOSS ' : 'LV ') + (S.def.ch + 1) + '-' + (S.def.l + 1), x, y + 8, S.def.boss ? C.gold : C.dim);
   else if (k === 'wave') {
     const wi = currentWave(), wl = endless ? 'MIN ' + (Math.floor(S.t / 60) + 1) : wi >= 0 ? S.def.waves[wi].name : (S.lastCall ? 'CLOSING' : 'LULL');
     const wc = endless ? C.pur : [C.dim, C.amb, C.pur][wi] || C.mute;
@@ -2286,6 +2495,10 @@ function hudItem(k, x, y, w, endless) {
   } else if (k === 'stats') {
     if (endless) { text(g, 'LOST', x, y + 8, C.dim); for (let i = 0; i < STRIKES; i++) R(g, x + 30 + i * 9, y + 6, 7, 11, i < S.lost ? C.red : '#3c3b37'); }
     else { text(g, 'OK ' + S.served, x, y + 8, C.off); text(g, 'X ' + S.lost, x + 52, y + 8, S.lost ? C.purL : C.mute); }
+  } else if (k === 'call') {
+    const A = S.ally, can = S.calls > 0 && !A;
+    if (A) { R(g, x, y + 1, w, 22, C.out); R(g, x + 2, y + 3, w - 4, 18, '#3c3b37'); R(g, x + 2, y + 3, Math.round((w - 4) * clamp(A.left / A.total, 0, 1)), 18, C.purD); text(g, Math.ceil(A.left) + 'S', x + w / 2, y + 9, C.off, 1, 'c'); }
+    else button(x, y + 1, w, 22, can ? (w > 44 ? 'CALL ' + S.calls : 'CALL') : 'NONE', openCall, { disabled: !can, amber: can, z: 1 });
   } else if (k === 'pause') { button(x, y, 26, 22, '', () => { paused = true; setAmbient(false); }); R(g, x + 8, y + 6, 4, 10, C.off); R(g, x + 15, y + 6, 4, 10, C.off); }
   else if (k === 'mute') muteButton(x, y);
 }
@@ -2315,7 +2528,7 @@ function drawOverlays() {
     g.globalAlpha = clamp(a, 0, 1);
     let z = 2; while (z > 1 && textW(b.a, z) > view.UIW - 40) z--;
     const sub = wrap(b.b, view.UIW - 50), w = Math.min(view.UIW - 20, Math.max(textW(b.a, z), ...sub.map(l => textW(l))) + 30), hgt = 7 * z + 16 + sub.length * 11;
-    const strips = view.topH + 3 + (S.chain.n >= 1 && S.chain.kind ? 20 : 0) + (S.ev ? 22 : 0);
+    const strips = view.topH + 3 + (S.chain.n >= 1 && S.chain.kind ? 20 : 0) + (S.ev ? 22 : 0) + (S.groups.some(gp => gp.boss && gp.state !== 'leave') ? 22 : 0);
     const y = Math.max(strips + 2, (view.wy / view.uis) + (H * view.ws / view.uis) * .55 - hgt / 2);
     panel(view.UIW / 2 - w / 2, y, w, hgt); text(g, b.a, view.UIW / 2, y + 7, C.off, z, 'c', C.out);
     sub.forEach((l, i) => text(g, l, view.UIW / 2, y + 7 * z + 12 + i * 11, C.amb, 1, 'c'));
@@ -2346,13 +2559,13 @@ function renderTitle() {
   pText('MAY THE ODDS BE EVER IN YOUR FLAVOR.', C.purL, 'c');
   pSpace(6);
   pButtons([{ label: 'CAREER MODE', on: () => { screen = 'board'; }, primary: true }], 30);
-  pButtons([{ label: 'ENDLESS MODE', on: () => { screen = 'endless'; } }, { label: 'PANEM COOKBOOK', on: () => { screen = 'cookbook'; } }], 30, 150);
-  pButtons([{ label: 'DECOR', on: () => { screen = 'decor'; } }, { label: 'HOW TO PLAY', on: () => { howPage = 0; screen = 'howto'; } }, { label: 'SETTINGS', on: () => { settingsBack = 'title'; screen = 'settings'; } }], 26, 110);
-  pButtons([{ label: 'EXPORT SAVE', on: openExport, z: 1 }, { label: 'IMPORT SAVE', on: openImport, z: 1 }], 22, 110);
+  pButtons([{ label: 'ENDLESS MODE', on: () => { screen = 'endless'; } }, { label: 'CHALLENGES', on: () => { screen = 'challenges'; } }], 30, 150);
+  pButtons([{ label: 'COOKBOOK', on: () => { screen = 'cookbook'; } }, { label: 'DECOR', on: () => { screen = 'decor'; } }, { label: 'HOW TO PLAY', on: () => { howPage = 0; screen = 'howto'; } }], 26, 110);
+  pButtons([{ label: 'SETTINGS', on: () => { settingsBack = 'title'; screen = 'settings'; }, z: 1 }, { label: 'EXPORT SAVE', on: openExport, z: 1 }, { label: 'IMPORT SAVE', on: openImport, z: 1 }], 22, 110);
   pSpace(4);
   const e = save.endless, stats = [['BEST ENDLESS SCORE', e.bestScore], ['MOST SERVED IN ONE RUN', e.mostServed], ['BEST CHAIN EVER', Math.max(e.bestChain, save.stats.bestChainEver)], ['MOCKINGJAY PERFECTS', save.stats.perfects], ['COOKBOOK CARDS', Object.keys(save.cookbook).length + '/' + Object.keys(DISHES).length]];
-  pBlock(22, (x, y, w) => { R(g, x, y, w, 18, '#3a3935'); R(g, x, y, 4, 18, C.pur); g.drawImage(STAR_SM, x + 10, y + 2); text(g, totalStars() + '/60 STARS', x + 28, y + 6, C.amb); if (w > 200) text(g, 'LEVELS ' + Math.min(20, save.career.unlocked) + '/20', x + w - 8, y + 6, C.dim, 1, 'r'); });
-  if (PG.w <= 200) pKV('LEVELS', Math.min(20, save.career.unlocked) + '/20', C.dim);
+  pBlock(22, (x, y, w) => { R(g, x, y, w, 18, '#3a3935'); R(g, x, y, 4, 18, C.pur); g.drawImage(STAR_SM, x + 10, y + 2); text(g, totalStars() + '/' + NLEV * 3 + ' STARS', x + 28, y + 6, C.amb); if (w > 200) text(g, 'LEVELS ' + Math.min(NLEV, save.career.unlocked) + '/' + NLEV, x + w - 8, y + 6, C.dim, 1, 'r'); });
+  if (PG.w <= 200) pKV('LEVELS', Math.min(NLEV, save.career.unlocked) + '/' + NLEV, C.dim);
   stats.forEach(([k, v]) => pKV(k, v, C.off, 1, C.mute));
   if (!storageOK) pText('BROWSER STORAGE BLOCKED - USE EXPORT SAVE TO KEEP PROGRESS', C.amb, 'c');
   const corner = PG.x + PG.w + 12 < view.UIW - 34;
@@ -2364,6 +2577,7 @@ function renderTitle() {
 const HOW = [
   { t: 'SEATING', lines: ['DINERS WAIT BY THE DOOR. TAP A DINER, THEN TAP AN EMPTY TABLE.', 'THE COLOR ON THEIR SCHEDULE ICON MATCHES A TABLE COLOR. MATCH THEM FOR BONUS CREDITS.', 'HEARTS SHOW PATIENCE. AT ZERO THEY LEAVE HUNGRY. SOLDIERS, MEDICS, REFUGEES, KIDS AND COMMANDERS ALL WAIT DIFFERENTLY.'] },
   { t: 'SERVING', lines: ['TAP A STATION ON THE COUNTER TO GRAB A DISH, THEN TAP THE TABLE THAT ORDERED IT. EVERY DISH HAS ITS OWN SHAPE, COLOR AND NAME TAG.', 'YOU CARRY ONE DISH. THE EXTRA TRAY SLOT UPGRADE LETS YOU CARRY TWO: TAP A STATION TWICE TO GRAB TWO. PAIRS OFTEN ORDER DIFFERENT DISHES.', 'WHEN THEY FINISH, TAP THE TABLE TO COLLECT RATION CREDITS. RICHER DISHES PAY MORE BUT TAKE LONGER TO DISH UP. PORTIONS ARE FIXED. NO SECONDS.', 'THROWING FOOD IN THE WASTE BIN COSTS 5 CREDITS.'] },
+  { t: 'BOSSES AND FRIENDS', lines: ['THE LAST SHIFT OF CHAPTERS 6, 7 AND 8 IS A BOSS SHIFT. VIP PARTIES ARRIVE AND ORDER SEVERAL COURSES, ONE AFTER ANOTHER.', 'SERVE EVERY COURSE AND COLLECT AT THE END FOR A BIG BOSS BONUS. IF A BOSS PARTY WALKS OUT YOU LOSE 40 CREDITS.', 'TAP CALL OR PRESS C TO CALL A FRIEND. PICK ANY UNLOCKED HERO. THEY SEAT, FETCH, SERVE AND COLLECT FOR 30 SECONDS, AND EACH HAS A SPECIAL PERK.', 'CHALLENGE SHIFTS ARE STAND-ALONE SHIFTS WITH ONE STRANGE RULE EACH. CLEAR CHAPTER 1 TO TRY THEM.'] },
   { t: 'BONUSES', lines: ['REPEAT THE SAME ACTION (SEAT, SERVE, COLLECT) TO BUILD A CHAIN UP TO X3.', 'EVENTS: PROPO FILMING, AIR RAID DRILLS, HUNGRY RUSHES AND, IN ENDLESS, THE CAPITOL BANQUET.', 'EARN STARS FOR UPGRADES AND DECOR. NO ONE LOST AND NOTHING WASTED EARNS A MOCKINGJAY PERFECT.', 'HEROES JOIN AS THE STORY GOES ON, AND FIVE SECRET HEROES UNLOCK FROM MILESTONES.'] },
 ];
 function renderHow() {
@@ -2385,17 +2599,17 @@ function drawCharUI(L, x, y, dir, mood) { const keep = g; drawChar(L, x, y, dir,
 function renderBoard() {
   uiBegin(); backdrop(); pageBegin('board', 640, '#2b2a33');
   pHeading('CAREER: DISTRICT 13 SCHEDULE', C.off, 2);
-  pBlock(18, (x, y, w) => { g.drawImage(SUPPLY_SPR, x, y); text(g, save.supply + ' SUPPLY', x + 20, y + 4, C.amb); g.drawImage(STAR_SM, x + w - 70, y); text(g, totalStars() + '/60', x + w - 52, y + 4, C.amb); });
+  pBlock(18, (x, y, w) => { g.drawImage(SUPPLY_SPR, x, y); text(g, save.supply + ' SUPPLY', x + 20, y + 4, C.amb); g.drawImage(STAR_SM, x + w - 70, y); text(g, totalStars() + '/' + NLEV * 3, x + w - 52, y + 4, C.amb); });
   CHAPTERS.forEach((chp, ci) => {
     const open = save.career.unlocked >= ci * 4;
     pText('CHAPTER ' + (ci + 1) + ': ' + chp.title, open ? C.purL : C.purDD);
     pGrid([0, 1, 2, 3], 132, 60, (l, x, y, w, h) => {
-      const li = ci * 4 + l, unlocked = li <= save.career.unlocked && li < 20, d = levelDef(li);
+      const li = ci * 4 + l, unlocked = li <= save.career.unlocked && li < NLEV, d = levelDef(li);
       const hov = hover && hover.ui.x >= x && hover.ui.x < x + w && hover.ui.y >= y && hover.ui.y < y + h;
       card(x, y, w, h, C.out, unlocked ? (hov ? '#4a4855' : '#3b3a45') : '#2f2e36'); R(g, x, y, w, 2, unlocked ? C.purD : '#3a3944');
       if (!unlocked) { g.drawImage(LOCK_SPR, x + w / 2 - 8, y + 20); return; }
       text(g, (ci + 1) + '-' + (l + 1), x + 6, y + 6, C.off);
-      text(g, d.meal === 'wedding' ? 'FEAST' : d.meal.toUpperCase(), x + w - 6, y + 6, d.meal === 'wedding' ? C.amb : C.pur, 1, 'r');
+      text(g, d.boss ? 'BOSS' : d.meal === 'wedding' ? 'FEAST' : d.meal.toUpperCase(), x + w - 6, y + 6, d.boss ? C.gold : d.meal === 'wedding' ? C.amb : C.pur, 1, 'r');
       text(g, 'GOAL ' + d.goal, x + 6, y + 18, C.dim);
       d.menu.slice(0, Math.floor((w - 8) / 13)).forEach((id, k) => { R(g, x + 6 + k * 13, y + 30, 11, 6, C.out); R(g, x + 7 + k * 13, y + 31, 9, 4, DISHES[id].col); });
       starsRow(x + 6, y + 40, save.career.stars[li] || 0, true);
@@ -2403,7 +2617,7 @@ function renderBoard() {
       tapArea(x, y, w, h, () => { sfx.tap(); openLevel(li); });
     });
   });
-  pButtons([{ label: 'BACK', on: () => { screen = 'title'; } }, { label: 'UPGRADES', on: () => { upgradeBack = 'board'; screen = 'upgrades'; }, amber: true }, { label: 'DECOR', on: () => { screen = 'decor'; } }], 26);
+  pButtons([{ label: 'BACK', on: () => { screen = 'title'; } }, { label: 'UPGRADES', on: () => { upgradeBack = 'board'; screen = 'upgrades'; }, amber: true }, { label: 'DECOR', on: () => { screen = 'decor'; } }, { label: 'CHALLENGES', on: () => { screen = 'challenges'; } }], 26);
   pageEnd();
 }
 function openLevel(li) {
@@ -2419,7 +2633,7 @@ function renderStory() {
   const ending = storyCh === 'end', lines = ending ? ENDING : CHAPTERS[storyCh].story;
   pText(ending ? 'EPILOGUE' : 'CHAPTER ' + (storyCh + 1), C.pur, 'c');
   pHeading(ending ? 'AFTER THE SHIFT' : CHAPTERS[storyCh].title, C.off, 3);
-  const who = ending ? ['katniss', 'prim'] : [['katniss'], ['gale', 'prim'], ['finnick'], ['haymitch'], ['peeta', 'finnick']][storyCh];
+  const who = ending ? ['katniss', 'prim'] : [['katniss'], ['gale', 'prim'], ['finnick'], ['haymitch'], ['peeta', 'finnick'], ['katniss', 'gale'], ['prim', 'peeta'], ['finnick', 'haymitch']][storyCh];
   pBlock(100, (x, y, w) => who.forEach((id, i) => portrait(id, x + w / 2 - who.length * 34 + i * 68, y, 2)));
   lines.forEach(l => pText(l, C.off));
   pButtons([{ label: 'CONTINUE', on: () => storyNext && storyNext(), primary: true }], 28);
@@ -2444,15 +2658,81 @@ function renderLevelStart() {
   uiBegin(); backdrop(); pageBegin('ls', 640);
   const d = levelDef(selLevel);
   pText('CHAPTER ' + (d.ch + 1) + ': ' + CHAPTERS[d.ch].title, C.pur, 'c');
-  pHeading('LEVEL ' + (d.l + 1) + ': ' + (d.meal === 'wedding' ? 'THE CELEBRATION DINNER' : d.meal.toUpperCase() + ' SHIFT'), C.off, 2);
+  pHeading('LEVEL ' + (d.l + 1) + ': ' + (d.meal === 'wedding' ? 'THE CELEBRATION DINNER' : d.boss ? 'BOSS - ' + d.boss.title : d.meal.toUpperCase() + ' SHIFT'), d.boss ? C.gold : C.off, 2);
   pBlock(32, (x, y, w) => starsRow(x + w / 2 - 48, y, save.career.stars[selLevel] || 0));
   pText('MENU', C.dim);
   pGrid(d.menu, 140, 34, (id, x, y, w) => { drawDishIcon(g, id, x, y + 2, false); drawChip(g, id, x + 12, y + 24); wrap(DISHES[id].name, w - 30).slice(0, 3).forEach((s, k) => text(g, s, x + 28, y + 2 + k * 10, DISHES[id].series ? C.ambL : C.off)); }, 6);
   pText('GOAL ' + d.goal + '   EXPERT ' + d.expert + '   BEST ' + (save.career.best[selLevel] || 0), C.amb);
   pText('ROOM, CROWD AND EVENTS ARE NEW EVERY RUN.', C.mute);
+  if (d.boss) {
+    pText('BOSS SHIFT: ' + d.boss.who + ' ARRIVES WITH ' + d.boss.parties.length + (d.boss.parties.length > 1 ? ' PARTIES' : ' PARTY') + ' THAT ORDER ' + d.boss.parties.map(p => p.courses).join(' AND ') + ' COURSES. SERVE EVERY COURSE FOR A BIG BONUS. A WALKOUT COSTS 40 CREDITS.', C.gold);
+    pText('TAP CALL (OR PRESS C) TO BRING IN A FRIEND OF YOUR CHOICE FOR ' + (30 + (save.upgrades.phone ? 12 : 0)) + ' SECONDS. CALLS PER SHIFT: ' + (1 + (save.upgrades.radio ? 1 : 0)) + '.', C.purL);
+  }
   pText('CHOOSE YOUR HERO', C.dim);
   pGrid(HEROES, 200, 92, (h, x, y, w, ht) => heroCard(h, x, y, w, ht, selLevel, () => { selHero = h.id; save.settings.hero = h.id; writeSave(save); }));
   pButtons([{ label: 'BACK', on: () => { screen = 'board'; } }, { label: 'STORY', on: () => showStory(d.ch, () => { screen = 'levelstart'; }) }, { label: 'UPGRADES', on: () => { upgradeBack = 'levelstart'; screen = 'upgrades'; }, amber: true }, { label: 'START SHIFT', on: () => startSession(levelDef(selLevel), selHero), primary: true }], 28, 120);
+  pageEnd();
+}
+// ---------------------------------------------------------------- call a friend + challenge shifts
+function allyCard(h, x, y, w, ht) {
+  const here = h.id === S.hero, have = h.secret ? save.secrets.includes(h.id) : save.heroes.includes(h.id), ok = have && !here, hidden = h.secret && !have;
+  card(x, y, w, ht, C.out, ok ? '#3d3c38' : '#2c2b28');
+  portrait(h.id, x + 4, y + 6, 1.5, 'n', hidden);
+  if (hidden) text(g, '?', x + 28, y + 30, C.purL, 3, 'c', C.out);
+  else if (!ok) { g.fillStyle = 'rgba(28,28,26,.6)'; g.fillRect(x + 4, y + 6, 48, 70); }
+  const tx = x + 58, tw = w - 62, nm = hidden ? '???' : h.name; let z = 2; while (z > 1 && textW(nm, z) > tw) z--;
+  const nl = z === 1 ? wrap(nm, tw).slice(0, 2) : [nm]; nl.forEach((s, k) => text(g, s, tx, y + 8 + k * 10, ok ? C.off : C.mute, z));
+  const dy = z === 2 ? 26 : 10 + nl.length * 10, desc = hidden ? 'SECRET HERO: NOT UNLOCKED' : ALLY[h.id].txt;
+  wrap(desc, tw).slice(0, Math.max(1, Math.floor((ht - dy - 14) / 10))).forEach((s, k) => text(g, s, tx, y + dy + k * 10, ok ? C.dim : C.mute));
+  text(g, here ? 'YOU ARE PLAYING THEM' : ok ? 'TAP TO CALL' : hidden ? '' : 'NOT UNLOCKED YET', tx, y + ht - 12, ok ? C.amb : C.mute);
+  tapArea(x, y, w, ht, () => { sfx.select(); callAlly(h.id); }, !ok);
+}
+function renderCallPage() {
+  R(g, 0, 0, view.UIW, view.UIH, 'rgba(24,22,26,.8)');
+  pageBegin('call', 640);
+  pHeading('CALL A FRIEND', C.off, 3);
+  pText('THEY HELP FOR ' + Math.round(allyDuration()) + ' SECONDS BY SEATING, FETCHING, SERVING AND COLLECTING. CALLS LEFT: ' + S.calls, C.dim, 'c');
+  pGrid(HEROES, 200, 92, (h, x, y, w, ht) => allyCard(h, x, y, w, ht));
+  pButtons([{ label: 'CANCEL', on: () => { S.picking = false; paused = false; setAmbient(true); } }], 28);
+  pageEnd();
+}
+let selChal = 0;
+function openChallenge(ci) {
+  selChal = ci; scrolls.cs = { y: 0, max: 0 };
+  const h = HEROES.find(x => x.id === selHero); if (!h || !heroUnlocked(h, -1)) selHero = 'katniss';
+  screen = 'chalstart';
+}
+function renderChallenges() {
+  uiBegin(); backdrop(); pageBegin('chal', 640, '#2b2a33');
+  pHeading('CHALLENGE SHIFTS', C.off, 3);
+  const open = save.career.unlocked >= 4;
+  pText(open ? 'STAND-ALONE SHIFTS WITH ONE STRANGE RULE EACH. EARN STARS AND A FEW SUPPLY CREDITS.' : 'CLEAR CHAPTER 1 IN CAREER MODE TO UNLOCK THESE.', open ? C.dim : C.amb, 'c');
+  pGrid(CHALLENGES, 300, 104, (c, x, y, w, h, ci) => {
+    const hov = open && hover && hover.ui.x >= x && hover.ui.x < x + w && hover.ui.y >= y && hover.ui.y < y + h;
+    card(x, y, w, h, C.out, open ? (hov ? '#4a4855' : '#3b3a45') : '#2f2e36'); R(g, x, y, w, 2, open ? C.purD : '#3a3944');
+    wrap(c.name, w - 80).slice(0, 2).forEach((s, k) => text(g, s, x + 8, y + 8 + k * 10, open ? C.off : C.mute, 1));
+    wrap(c.desc, w - 16).slice(0, 3).forEach((s, k) => text(g, s, x + 8, y + 30 + k * 10, open ? C.dim : C.mute));
+    text(g, 'GOAL ' + c.goal, x + w - 8, y + 8, open ? C.amb : C.mute, 1, 'r');
+    if (open) { starsRow(x + 8, y + h - 22, save.challenge.stars[c.id] || 0, true); text(g, 'BEST ' + (save.challenge.best[c.id] || 0), x + w - 8, y + h - 18, C.dim, 1, 'r'); }
+    else g.drawImage(LOCK_SPR, x + w - 26, y + h - 26);
+    tapArea(x, y, w, h, () => { sfx.tap(); openChallenge(ci); }, !open);
+  });
+  pButtons([{ label: 'BACK', on: () => { screen = 'title'; } }, { label: 'UPGRADES', on: () => { upgradeBack = 'challenges'; screen = 'upgrades'; }, amber: true }], 26);
+  pageEnd();
+}
+function renderChallengeStart() {
+  uiBegin(); backdrop(); pageBegin('cs', 640);
+  const d = challengeDef(selChal), c = CHALLENGES[selChal];
+  pText('CHALLENGE SHIFT ' + (selChal + 1) + ' OF ' + CHALLENGES.length, C.pur, 'c');
+  pHeading(c.name, C.off, 3);
+  pText(c.desc, C.amb, 'c');
+  pBlock(32, (x, y, w) => starsRow(x + w / 2 - 48, y, save.challenge.stars[c.id] || 0));
+  pText('MENU', C.dim);
+  pGrid(d.menu, 140, 34, (id, x, y, w) => { drawDishIcon(g, id, x, y + 2, false); drawChip(g, id, x + 12, y + 24); wrap(DISHES[id].name, w - 30).slice(0, 3).forEach((s, k) => text(g, s, x + 28, y + 2 + k * 10, DISHES[id].series ? C.ambL : C.off)); }, 6);
+  pText('GOAL ' + d.goal + '   EXPERT ' + d.expert + '   BEST ' + (save.challenge.best[c.id] || 0) + '   LENGTH ' + d.len + ' SECONDS', C.amb);
+  pText('CHOOSE YOUR HERO', C.dim);
+  pGrid(HEROES, 200, 92, (h, x, y, w, ht) => heroCard(h, x, y, w, ht, -1, () => { selHero = h.id; save.settings.hero = h.id; writeSave(save); }));
+  pButtons([{ label: 'BACK', on: () => { screen = 'challenges'; } }, { label: 'UPGRADES', on: () => { upgradeBack = 'chalstart'; screen = 'upgrades'; }, amber: true }, { label: 'START SHIFT', on: () => startSession(challengeDef(selChal), selHero), primary: true }], 28, 120);
   pageEnd();
 }
 function renderUpgrades() {
@@ -2594,7 +2874,7 @@ function renderResultsPage() {
   }
   const d = S.def;
   pHeading(r.won ? 'SHIFT COMPLETE' : 'SHIFT FAILED', C.off, 3);
-  pText('CHAPTER ' + (d.ch + 1) + ' - LEVEL ' + (d.l + 1), C.mute, 'c');
+  pText(S.mode === 'challenge' ? 'CHALLENGE: ' + d.name : d.boss ? 'BOSS SHIFT: ' + d.boss.title : 'CHAPTER ' + (d.ch + 1) + ' - LEVEL ' + (d.l + 1), C.mute, 'c');
   pBlock(40, (x, y, w) => {
     for (let i = 0; i < 3; i++) { const t = S.resT - 1.4 - i * .35, on = i < r.stars && t > 0, pop = on && t < .15 ? -3 : 0; g.drawImage(on ? STAR_SPR : STAR_E, x + w / 2 - 50 + i * 34, y + 4 + pop); }
     if (r.perfect && S.resT > 2.75) { const t = S.resT - 2.75, sc = (t < .15 ? 2.2 - t * 8 : 1) * .5; g.save(); g.translate(x + w - 30, y + 18); g.rotate(-.26); g.scale(sc, sc); g.globalAlpha = .92; g.drawImage(STAMP, -48, -48); g.restore(); g.globalAlpha = 1; }
@@ -2605,12 +2885,18 @@ function renderResultsPage() {
   [['CREDITS EARNED', S.credits, C.amb], ['GOAL / EXPERT', d.goal + ' / ' + d.expert, C.off], ['DINERS SERVED', S.served, C.off], ['DINERS LOST', S.lost, S.lost ? C.purL : C.off],
     ['FOOD WASTED', S.wasted + (S.wasted ? ' (-' + S.wasted * WASTE_COST + ')' : ''), S.wasted ? C.purL : C.off], ['MATCHES / BEST CHAIN', S.matches + ' / X' + Math.min(3, S.bestChain), C.off],
     ['EVENT BONUS', S.eventBonus, C.off], ['SUPPLY EARNED', '+' + r.supply, C.amb]].forEach(([k, v, col]) => pKV(k, v, col));
+  if (d.boss) pKV('BOSS PARTIES SATISFIED', S.bossDone + ' / ' + d.boss.parties.length, S.bossFail ? C.purL : C.amb);
   if (r.newHeroes.length) extra.unshift(['NEW HERO' + (r.newHeroes.length > 1 ? 'ES' : '') + ': ' + r.newHeroes.map(h => h.toUpperCase()).join(' AND '), C.amb]);
   extra.forEach(([s, c]) => pText(s, c, 'c'));
   pText(storageOK ? 'PROGRESS SAVED' : 'STORAGE BLOCKED - EXPORT TO KEEP PROGRESS', storageOK ? C.pur : C.amb, 'c');
   const next = d.li + 1;
+  if (S.mode === 'challenge') {
+    pButtons([{ label: 'RETRY CHALLENGE', on: () => startSession(challengeDef(d.ci), S.hero), primary: true }], 30);
+    pButtons([{ label: 'CHALLENGES', on: () => { screen = 'challenges'; }, z: 1 }, { label: 'UPGRADES', on: () => { upgradeBack = 'challenges'; screen = 'upgrades'; }, z: 1, amber: true }, { label: 'EXPORT SAVE', on: openExport, z: 1 }], 24, 100);
+    pageEnd(); return;
+  }
   if (r.finale) pButtons([{ label: 'EPILOGUE', on: () => showStory('end', () => { screen = 'board'; }), primary: true }], 30);
-  else if (r.won && next < 20) pButtons([{ label: 'NEXT SHIFT', on: () => openLevel(next), primary: true }], 30);
+  else if (r.won && next < NLEV) pButtons([{ label: 'NEXT SHIFT', on: () => openLevel(next), primary: true }], 30);
   else pButtons([{ label: 'RETRY SHIFT', on: () => startSession(levelDef(d.li), S.hero), primary: true }], 30);
   pButtons([{ label: 'RETRY', on: () => startSession(levelDef(d.li), S.hero), z: 1 }, { label: 'UPGRADES', on: () => { upgradeBack = 'board'; screen = 'upgrades'; }, z: 1, amber: true }, { label: 'LEVEL BOARD', on: () => { screen = 'board'; }, z: 1 }, { label: 'EXPORT SAVE', on: openExport, z: 1 }], 24, 100);
   pageEnd();
@@ -2624,8 +2910,8 @@ function renderPausePage() {
   pButtons(['low', 'medium', 'high'].map(v => ({ label: v.toUpperCase(), on: () => setGfx(v), sel: GFX === v, z: 1 })), 24, 80);
   pButtons([{ label: muted ? 'SOUND: OFF' : 'SOUND: ON', on: () => setMuted(!muted), z: 1 }], 24);
   if (S.mode === 'endless') pButtons([{ label: 'END RUN AND SCORE', on: () => { paused = false; endSession(); }, amber: true, z: 1 }], 24);
-  else pButtons([{ label: 'RESTART SHIFT', on: () => startSession(levelDef(S.def.li), S.hero), z: 1 }], 24);
-  pButtons([{ label: 'QUIT (NO SAVE)', on: () => { paused = false; screen = S.mode === 'endless' ? 'endless' : 'board'; S = null; setAmbient(false); }, z: 1 }], 24);
+  else pButtons([{ label: 'RESTART SHIFT', on: () => startSession(S.mode === 'challenge' ? challengeDef(S.def.ci) : levelDef(S.def.li), S.hero), z: 1 }], 24);
+  pButtons([{ label: 'QUIT (NO SAVE)', on: () => { paused = false; screen = S.mode === 'endless' ? 'endless' : S.mode === 'challenge' ? 'challenges' : 'board'; S = null; setAmbient(false); }, z: 1 }], 24);
   pageEnd();
 }
 function uiBegin() { g = ctx; ctx.setTransform(view.uis * view.dpr, 0, 0, view.uis * view.dpr, 0, 0); ctx.imageSmoothingEnabled = false; }
@@ -2652,7 +2938,7 @@ function update(dt) {
   else if (screen === 'results' && S) {
     S.resT += dt; emitSteam(dt, S.stations); updateSae(S.sae, dt, S.stations.map(s => s.x));
     const r = S.result;
-    if (S.mode === 'career') {
+    if (S.mode !== 'endless') {
       for (let i = S.starSfx; i < r.stars; i++) if (S.resT > 1.4 + i * .35) { sfx.star(i); S.starSfx = i + 1; }
       if (r.perfect && !S.stampSfx && S.resT > 2.9) { S.stampSfx = true; sfx.stamp(); }
     }
@@ -2673,7 +2959,9 @@ function render() {
   else if (screen === 'settings') renderSettings();
   else if (screen === 'endless') renderEndless();
   else if (screen === 'initials') renderInitials();
-  else if (screen === 'play') { renderPlay(false); if (paused) { buttons = []; renderPausePage(); } }
+  else if (screen === 'challenges') renderChallenges();
+  else if (screen === 'chalstart') renderChallengeStart();
+  else if (screen === 'play') { renderPlay(false); if (paused) { buttons = []; if (S.picking) renderCallPage(); else renderPausePage(); } }
   else if (screen === 'results') { renderPlay(true); buttons = []; renderResultsPage(); }
   uiBegin(); drawToasts();
   const hb = hover && buttons.some(b => !b.disabled && hover.ui.x >= b.x && hover.ui.x < b.x + b.w && hover.ui.y >= b.y && hover.ui.y < b.y + b.h);
@@ -2693,7 +2981,7 @@ requestAnimationFrame(frame);
 window.PP = {
   get screen() { return screen; }, set screen(v) { screen = v; }, get S() { return S; }, get save() { return save; }, get buttons() { return buttons; }, get view() { return view; }, get gfx() { return GFX; },
   tapWorld: (x, y) => { if (screen === 'play' && !paused) playTap(x, y); }, tapUI: (x, y) => { const b = hitButton({ x, y }); if (b && !b.disabled) { b.on(); return true; } return false; },
-  levelDef, startSession, endlessDef, openLevel, setGfx, checkSecrets, scrolls, heroUnlocked, endSession: () => endSession(), startEvent: k => startEvent(k), get toasts() { return toasts; }, get PG() { return PG; }, get selHero() { return selHero; }, get paused() { return paused; },
+  levelDef, startSession, endlessDef, challengeDef, openCall, callAlly, CHALLENGES, BOSSES, ALLY, NLEV, get ally() { return S && S.ally; }, openLevel, setGfx, checkSecrets, scrolls, heroUnlocked, endSession: () => endSession(), startEvent: k => startEvent(k), get toasts() { return toasts; }, get PG() { return PG; }, get selHero() { return selHero; }, get paused() { return paused; },
   setSave: s => { save = normalizeSave(s); checkSecrets(save); writeSave(save); paintedRoom = null; },
 };
 window.MJD = window.PP;
