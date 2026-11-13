@@ -5,17 +5,17 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Panem Plate</title>
 <style>
-  html,body{margin:0;height:100%;background:#1b1b19;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:#14111c;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
   canvas{display:block;position:absolute;left:0;top:0;image-rendering:pixelated;image-rendering:crisp-edges}
-  #modal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(20,20,18,.78);z-index:5;padding:16px;box-sizing:border-box}
+  #modal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(14,10,26,.8);z-index:5;padding:16px;box-sizing:border-box}
   #modal[hidden]{display:none}
-  #modal .box{width:min(520px,100%);background:#3a3a36;border:3px solid #9b9b94;box-shadow:0 0 0 3px #2c2c2a,0 10px 40px rgba(0,0,0,.6);padding:16px;box-sizing:border-box;color:#f3f1e8;font:14px/1.45 ui-monospace,Menlo,Consolas,"Courier New",monospace}
+  #modal .box{width:min(520px,100%);background:#332f3f;border:3px solid #b3aea2;box-shadow:0 0 0 3px #1b1626,0 10px 40px rgba(0,0,0,.6);padding:16px;box-sizing:border-box;color:#f3f1e8;font:14px/1.45 ui-monospace,Menlo,Consolas,"Courier New",monospace}
   #modal h2{margin:0 0 8px;font-size:16px;letter-spacing:2px;color:#cdbff1}
   #modal p{margin:0 0 10px;color:#c6c5bc}
-  #modal textarea{width:100%;height:130px;box-sizing:border-box;background:#2c2c2a;color:#f3f1e8;border:2px solid #6f6f6a;padding:8px;font:12px/1.4 ui-monospace,Menlo,Consolas,"Courier New",monospace;resize:vertical;user-select:text;-webkit-user-select:text}
+  #modal textarea{width:100%;height:130px;box-sizing:border-box;background:#211e2a;color:#f3f1e8;border:2px solid #6f6f6a;padding:8px;font:12px/1.4 ui-monospace,Menlo,Consolas,"Courier New",monospace;resize:vertical;user-select:text;-webkit-user-select:text}
   #modal textarea:focus{outline:none;border-color:#9a86c8}
   #modal .row{display:flex;gap:8px;margin-top:10px}
-  #modal button{flex:1;padding:10px;background:#585752;color:#f3f1e8;border:2px solid #2c2c2a;box-shadow:inset 0 2px 0 #7a7a74;font:bold 13px ui-monospace,Menlo,Consolas,"Courier New",monospace;letter-spacing:1px;cursor:pointer}
+  #modal button{flex:1;padding:10px;background:#4f4a5e;color:#f3f1e8;border:2px solid #1b1626;box-shadow:inset 0 2px 0 #6f6984;font:bold 13px ui-monospace,Menlo,Consolas,"Courier New",monospace;letter-spacing:1px;cursor:pointer}
   #modal button.primary{background:#7462a8;box-shadow:inset 0 2px 0 #9a86c8}
   #mMsg{min-height:1.4em;margin:10px 0 0!important;color:#f2b25c!important}
 </style>
@@ -67,10 +67,10 @@ function weighted(obj) { const e = Object.entries(obj), t = e.reduce((a, [, v]) 
 
 // ---------------------------------------------------------------- palette
 const C = {
-  out: '#1e1a1c', ink: '#17120f', off: '#f3f1e8', dim: '#c6c5bc', mute: '#8f8e87', panel: '#2f2e2b', panel2: '#3c3b37', panel3: '#4a4944',
-  floorA: '#6f6f6a', floorB: '#7a7a74', seam: '#56564f', floorHi: '#8b8b84', worn: '#93938a', grime: '#61605a',
-  metal: '#9b9b94', metalL: '#c6c6be', metalD: '#76766f', metalDD: '#55554f',
-  wall: '#55554f', wallD: '#46463f', wallL: '#65655e',
+  out: '#1b1626', ink: '#140f1c', off: '#f3f1e8', dim: '#cbc7d3', mute: '#918d9e', panel: '#25222e', panel2: '#332f3f', panel3: '#454053',
+  floorA: '#4d5365', floorB: '#565c6f', seam: '#343849', floorHi: '#687087', worn: '#7b8297', grime: '#3d4151',
+  metal: '#b3aea2', metalL: '#e4dcc8', metalD: '#857f79', metalDD: '#57525e',
+  wall: '#4a4659', wallD: '#37334a', wallL: '#625d76',
   pur: '#9a86c8', purD: '#6e5c9e', purL: '#cdbff1', purDD: '#43386a',
   amb: '#f2b25c', ambL: '#ffdba0', ambD: '#c4843a',
   red: '#d4574a', green: '#6d8f4e', greenL: '#9cc070', teal: '#4f9a93', sky: '#7fb0d8', gold: '#e8c25a',
@@ -1278,14 +1278,14 @@ function paintRoom(room) {
   for (let x = 12; x < W; x += 76) { R(c, x, 24, 8, 10, C.metal); R(c, x, 24, 8, 2, C.off); R(c, x, 34, 8, 1, C.out); }
   if (room.dim) for (let i = 0; i < 6; i++) { let x = 60 + r() * 520, y = 36 + r() * 20; for (let k = 0; k < 9; k++) { R(c, x, y, 2, 1, C.out); x += r() * 4 - 1; y += 1; } }
   // schedule board
-  R(c, 18, 30, 92, 34, C.out); R(c, 20, 32, 88, 30, C.metal); R(c, 22, 34, 84, 26, '#34343a');
+  R(c, 18, 30, 92, 34, C.out); R(c, 20, 32, 88, 30, C.metal); R(c, 22, 34, 84, 26, '#262234');
   text(c, '0700 MEAL', 26, 37, C.pur); text(c, '1200 MEAL', 26, 46, C.purD); text(c, '1800 MEAL', 26, 55, C.purD);
   // shelves of bowls
   R(c, 140, 52, 110, 4, C.metal); R(c, 140, 52, 110, 1, C.metalL); R(c, 140, 56, 110, 2, C.out);
   for (let i = 0; i < 9; i++) for (let s = 0; s < 3; s++) { const bx = 144 + i * 12, by = 46 - s * 4; R(c, bx, by, 10, 4, C.out); R(c, bx + 1, by, 8, 2, C.off); R(c, bx + 1, by + 2, 8, 1, C.metal); }
   // vent and sign
-  R(c, 280, 36, 56, 22, C.out); R(c, 282, 38, 52, 18, '#3a3a36'); for (let i = 0; i < 5; i++) R(c, 284, 40 + i * 3, 48, 1, C.metalD);
-  R(c, 360, 36, 120, 22, C.out); R(c, 362, 38, 116, 18, '#3a3a36'); R(c, 362, 38, 116, 2, C.wallL); text(c, 'MESS HALL C', 420, 44, C.dim, 1, 'c');
+  R(c, 280, 36, 56, 22, C.out); R(c, 282, 38, 52, 18, '#262234'); for (let i = 0; i < 5; i++) R(c, 284, 40 + i * 3, 48, 1, C.metalD);
+  R(c, 360, 36, 120, 22, C.out); R(c, 362, 38, 116, 18, '#262234'); R(c, 362, 38, 116, 2, C.wallL); text(c, 'MESS HALL C', 420, 44, C.dim, 1, 'c');
   R(c, 500, 52, 96, 4, C.metal); R(c, 500, 52, 96, 1, C.metalL); R(c, 500, 56, 96, 2, C.out);
   for (let i = 0; i < 8; i++) { const bx = 504 + i * 11; R(c, bx, 38, 9, 14, C.out); R(c, bx + 1, 38, 7, 14, C.metal); R(c, bx + 1, 38, 2, 14, C.metalL); R(c, bx + 1, 44, 7, 2, [C.green, C.squash, C.sky, C.amb][i % 4]); }
   // cosmetic decor (no gameplay effect)
@@ -1296,12 +1296,16 @@ function paintRoom(room) {
   // kitchen floor
   for (let y = 64; y < 132; y += 12) for (let x = 16; x < 624; x += 12) {
     const v = ((x / 12 + y / 12) | 0) % 2;
-    R(c, x, y, 12, 12, v ? '#666661' : '#5d5d58'); R(c, x, y, 12, 1, v ? '#72726c' : '#666661'); R(c, x + 4, y + 6, 4, 1, '#4f4f4a');
+    R(c, x, y, 12, 12, v ? '#6e5a50' : '#614f48'); R(c, x, y, 12, 1, v ? '#806a5c' : '#6e5a50'); R(c, x + 4, y + 6, 4, 1, '#47393a');
   }
   R(c, 16, 64, 608, 4, 'rgba(0,0,0,.3)');
   // stove (right)
-  R(c, 600, 66, 22, 60, C.out); R(c, 602, 68, 18, 56, C.metalD); R(c, 602, 68, 18, 2, C.metal); R(c, 604, 74, 14, 24, '#3a3a36');
+  R(c, 600, 66, 22, 60, C.out); R(c, 602, 68, 18, 56, C.metalD); R(c, 602, 68, 18, 2, C.metal); R(c, 604, 74, 14, 24, '#262234');
   for (let i = 0; i < 3; i++) R(c, 606, 104 + i * 6, 10, 3, C.amb);
+  // ceiling girders with a pipe, and the front lip of the floor slab
+  R(c, 0, 0, W, 24, '#15111f'); for (let x = 0; x < W; x += 64) { R(c, x + 28, 0, 8, 24, '#221d30'); R(c, x + 28, 0, 2, 24, '#2f2942'); }
+  R(c, 0, 8, W, 4, '#2a2538'); R(c, 0, 8, W, 1, '#3d3652'); R(c, 0, 12, W, 1, '#0e0b15'); R(c, 0, 22, W, 2, '#0e0b15');
+  R(c, 16, 464, 608, 2, '#687087'); R(c, 16, 466, 608, 5, '#2c2a3c'); R(c, 16, 471, 608, 9, '#15111f');
   // side walls
   R(c, 0, 0, 16, H, C.wallD); R(c, 14, 0, 2, H, C.wallL); R(c, 624, 0, 16, H, C.wallD); R(c, 624, 0, 2, H, C.wallL);
   // rails
@@ -1313,8 +1317,8 @@ function paintRoom(room) {
   for (let y = 146; y < 464; y += 32) for (let x = 16; x < 624; x += 32) {
     const w = Math.min(32, 624 - x), h = Math.min(32, 464 - y), base = ((x + y) / 32) % 2 ? C.floorA : C.floorB;
     R(c, x, y, w, h, shade(base, Math.round((r() - .5) * 10) - (room.dim ? 10 : 0)));
-    R(c, x, y, w, 2, C.floorHi); R(c, x, y, 2, h, C.floorHi); R(c, x, y + h - 2, w, 2, C.seam); R(c, x + w - 2, y, 2, h, C.seam);
-    [[4, 4], [26, 4], [4, 26], [26, 26]].forEach(([a, b]) => { if (a < w - 2 && b < h - 2) { R(c, x + a, y + b, 2, 2, C.metalL); R(c, x + a, y + b + 2, 2, 1, C.seam); } });
+    R(c, x, y, w, 1, C.floorHi); R(c, x, y, 1, h, C.floorHi); R(c, x, y + h - 2, w, 2, C.seam); R(c, x + w - 2, y, 2, h, C.seam);
+    [[4, 4], [26, 4], [4, 26], [26, 26]].forEach(([a, b]) => { if (a < w - 2 && b < h - 2) { R(c, x + a, y + b, 2, 2, '#8990a6'); R(c, x + a, y + b + 2, 2, 1, C.seam); } });
     if (r() < .18) for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) if (6 + i * 5 < w - 4) R(c, x + 6 + i * 5 + (j % 2) * 2, y + 6 + j * 5, 3, 1, shade(base, 10));
     if (r() < .16) { const px = x + 6 + r() * 12, py = y + 8 + r() * 12; for (let k = 0; k < 14; k++) R(c, px + r() * 12, py + r() * 8, 1 + r() * 3, 1, C.worn); }
     if (r() < .25) R(c, x + 4 + r() * 18, y + 6 + r() * 18, 3 + r() * 6, 2, C.grime);
@@ -1364,28 +1368,42 @@ function buildLights(room) {
   lightmap.ver = (lightmap.ver || 0) + 1;
   const L = lightmap.getContext('2d'), G = glowmap.getContext('2d');
   L.globalCompositeOperation = 'source-over'; G.clearRect(0, 0, W, H);
-  R(L, 0, 0, W, H, room.dim ? 'rgb(150,148,160)' : room.decor ? 'rgb(176,168,170)' : 'rgb(176,176,186)');
+  R(L, 0, 0, W, H, room.dim ? 'rgb(100,104,150)' : room.decor ? 'rgb(162,138,150)' : 'rgb(152,150,188)');
   L.globalCompositeOperation = 'lighter';
   const ls = lampSpots(room);
-  const pools = ls.counter.map(x => [x, 118, 92]).concat(room.tables.map(t => [t.cx, t.cy, 96])).concat([[611, 100, 40]]);
+  const pk = room.dim ? .82 : 1, pools = ls.counter.map(x => [x, 118, 92 * pk]).concat(room.tables.map(t => [t.cx, t.cy, 96 * pk])).concat([[611, 100, 40]]);
   pools.forEach(([x, y, r]) => {
-    const gr = L.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(110,92,64,1)'); gr.addColorStop(.6, 'rgba(60,48,32,1)'); gr.addColorStop(1, 'rgba(0,0,0,1)');
+    const gr = L.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(146,118,62,1)'); gr.addColorStop(.45, 'rgba(98,72,22,1)'); gr.addColorStop(.8, 'rgba(34,22,4,1)'); gr.addColorStop(1, 'rgba(0,0,0,1)');
     L.fillStyle = gr; L.beginPath(); L.ellipse(x, y, r, r * .8, 0, 0, 7); L.fill();
   });
+  // cool spill from the corridor door keeps the waiting line readable and gives the left side its own color
+  const dg = L.createRadialGradient(0, 212, 0, 0, 212, 150); dg.addColorStop(0, 'rgba(52,92,100,1)'); dg.addColorStop(1, 'rgba(0,0,0,1)');
+  L.fillStyle = dg; L.fillRect(0, 62, 150, 300);
   L.globalCompositeOperation = 'source-over';
-  const v = L.createRadialGradient(W / 2, H / 2, 140, W / 2, H / 2, 420); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(20,16,24,.6)');
+  const v = L.createRadialGradient(W / 2, H / 2, 170, W / 2, H / 2, 420); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(22,12,46,.58)');
   L.fillStyle = v; L.fillRect(0, 0, W, H);
   pools.forEach(([x, y, r]) => {
-    const gr = G.createRadialGradient(x, y, 0, x, y, r * .9); gr.addColorStop(0, room.decor ? 'rgba(242,170,80,.36)' : 'rgba(242,178,92,.3)'); gr.addColorStop(1, 'rgba(242,178,92,0)');
+    const gr = G.createRadialGradient(x, y, 0, x, y, r * .9); gr.addColorStop(0, room.decor ? 'rgba(255,186,120,.42)' : room.dim ? 'rgba(255,170,80,.46)' : 'rgba(255,200,116,.36)'); gr.addColorStop(.4, 'rgba(246,150,70,.18)'); gr.addColorStop(1, 'rgba(226,104,56,0)');
     G.fillStyle = gr; G.beginPath(); G.ellipse(x, y, r, r * .8, 0, 0, 7); G.fill();
   });
-  const pg = G.createRadialGradient(114, 78, 0, 114, 78, 28); pg.addColorStop(0, 'rgba(154,134,200,.45)'); pg.addColorStop(1, 'rgba(154,134,200,0)');
+  const pg = G.createRadialGradient(114, 78, 0, 114, 78, 28); pg.addColorStop(0, 'rgba(154,134,200,.55)'); pg.addColorStop(1, 'rgba(154,134,200,0)');
   G.fillStyle = pg; G.fillRect(80, 46, 70, 64);
+  // every pot bleeds a little of its dish color onto the counter front and the floor
+  room.xs.forEach((x, i) => { const d = DISHES[room.menu[i]]; if (!d) return; const [cr, cg, cb] = hexRgb(d.col);
+    const sg = G.createRadialGradient(x, 150, 0, x, 150, 36); sg.addColorStop(0, `rgba(${cr},${cg},${cb},.2)`); sg.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
+    G.fillStyle = sg; G.beginPath(); G.ellipse(x, 150, 36, 16, 0, 0, 7); G.fill(); });
+  // light cones under the lamps and short polished-floor reflections under the tables
+  const cone = (x, y0, y1, w0, w1, a) => { const lg = G.createLinearGradient(0, y0, 0, y1); lg.addColorStop(0, 'rgba(255,214,150,' + a + ')'); lg.addColorStop(1, 'rgba(255,190,110,0)');
+    G.fillStyle = lg; G.beginPath(); G.moveTo(x - w0, y0); G.lineTo(x + w0, y0); G.lineTo(x + w1, y1); G.lineTo(x - w1, y1); G.fill(); };
+  ls.tables.forEach(([x, y]) => cone(x, y + 14, y + 96, 8, 46, .15));
+  ls.counter.forEach(x => cone(x, 54, 124, 8, 38, .12));
+  room.tables.forEach(t => [-30, -12, 6, 24].forEach((dx, i) => { const h = 18 + (i * 7) % 12, y0 = t.cy + (t.big ? 40 : 30);
+    R(G, t.cx + dx, y0, 2, h, 'rgba(255,206,130,.10)'); R(G, t.cx + dx, y0, 2, h >> 1, 'rgba(255,220,160,.10)'); }));
 }
 function drawLamps(room) {
   const ls = lampSpots(room);
-  ls.counter.forEach(x => { R(g, x, 24, 2, 18, '#3e3e3a'); g.drawImage(LAMP_SPR, x - 14, 40); });
-  ls.tables.forEach(([x, y]) => { R(g, x, y - 26, 2, 28, '#3e3e3a'); g.drawImage(LAMP_SPR, x - 14, y); });
+  ls.counter.forEach(x => { R(g, x, 24, 2, 18, '#2a2536'); g.drawImage(LAMP_SPR, x - 14, 40); });
+  ls.tables.forEach(([x, y]) => { R(g, x, y - 26, 2, 28, '#2a2536'); g.drawImage(LAMP_SPR, x - 14, y); });
 }
 // High graphics: full-resolution lighting layers, rebuilt only when the room changes, blended 1:1 each frame
 const lightHi = mk(W * 2, H * 2), glowHi = mk(W * 2, H * 2); let lightHiVer = -1;
@@ -1409,17 +1427,35 @@ function applyLighting(alarm) {
     if (GFX !== 'low') { g.globalCompositeOperation = 'screen'; g.globalAlpha = flick; g.drawImage(glowmap, 0, 0); }
   }
   g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.imageSmoothingEnabled = false;
-  if (alarm) { const a = (Math.sin(clock * 8) * .5 + .5) * .16; g.fillStyle = 'rgba(214,70,60,' + a.toFixed(3) + ')'; g.fillRect(0, 24, W, 436); }
+  if (alarm) { // multiply toward red so lamp pools survive, plus a pulsing red edge
+    const p = Math.sin(clock * 8) * .5 + .5;
+    g.globalCompositeOperation = 'multiply'; g.fillStyle = 'rgb(255,' + (236 - 96 * p | 0) + ',' + (228 - 108 * p | 0) + ')'; g.fillRect(0, 0, W, H);
+    if (GFX !== 'low') { g.globalCompositeOperation = 'lighter'; g.globalAlpha = .25 + .75 * p; g.drawImage(ALARM_VIG, 0, 0); g.globalAlpha = 1; }
+    g.globalCompositeOperation = 'source-over';
+  }
+}
+const ALARM_VIG = (() => { const c = mk(W, H), x = c.getContext('2d'), gr = x.createRadialGradient(W / 2, H / 2, 150, W / 2, H / 2, 400); gr.addColorStop(0, 'rgba(210,30,30,0)'); gr.addColorStop(1, 'rgba(210,30,30,.38)'); x.fillStyle = gr; x.fillRect(0, 0, W, H); return c; })();
+// tiny dust specks drifting through the lamp cones (stateless, skipped on Low)
+function drawMotes(room) {
+  if (GFX === 'low' || !room.tables.length) return;
+  const n = GFX === 'high' ? 28 : 14; g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < n; i++) {
+    const t = room.tables[i % room.tables.length], ph = i * 2.399, k = (clock * (.03 + (i % 5) * .008) + i * .37) % 1;
+    const x = t.cx + Math.sin(ph + clock * .3) * (10 + k * 30), y = t.cy - 66 + k * 72;
+    g.fillStyle = 'rgba(255,224,170,' + (Math.sin(k * Math.PI) * (.4 + .2 * Math.sin(clock * 2 + ph))).toFixed(2) + ')';
+    g.fillRect(Math.round(x), Math.round(y), 1, 1);
+  }
+  g.globalCompositeOperation = 'source-over';
 }
 function shadowAt(x, y, rx, ry, a = .32) {
   if (GFX === 'low') return;
   if (GFX === 'high') { // soft falloff shadow from a cached sprite
     g.imageSmoothingEnabled = true; g.globalAlpha = Math.min(1, a / .32); g.drawImage(SOFT_SHADOW, x - rx * 1.3, y - ry * 1.3, rx * 2.6, ry * 2.6); g.globalAlpha = 1; g.imageSmoothingEnabled = false; return;
   }
-  g.fillStyle = 'rgba(30,28,26,' + a + ')'; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill();
+  g.fillStyle = 'rgba(20,12,46,' + Math.min(.6, a * 1.25) + ')'; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill();
 }
-const SOFT_SHADOW = (() => { const c = mk(64, 64), x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(30,28,26,.42)'); gr.addColorStop(.55, 'rgba(30,28,26,.27)'); gr.addColorStop(1, 'rgba(30,28,26,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return c; })();
-const HALO = (() => { const c = mk(64, 64), x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,200,120,.28)'); gr.addColorStop(1, 'rgba(255,200,120,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return c; })();
+const SOFT_SHADOW = (() => { const c = mk(64, 64), x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(20,12,46,.55)'); gr.addColorStop(.5, 'rgba(20,12,46,.34)'); gr.addColorStop(1, 'rgba(20,12,46,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return c; })();
+const HALO = (() => { const c = mk(64, 64), x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,176,96,.34)'); gr.addColorStop(1, 'rgba(255,176,96,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return c; })();
 // warm halos around every lamp and the stove (High only)
 function drawHalos() {
   const room = S ? S.room : titleRoom; if (!room) return;
@@ -2663,13 +2699,14 @@ function drawScene(stations, sae, ents, room, alarm) {
   drawSensor(S ? S.sensor : 0);
   stations.forEach(drawStation);
   drawDoor(S ? S.door : 0);
-  shadowAt(361, 147, 236, 5, .22);
+  shadowAt(361, 147, 236, 6, .34);
   shadowAt(BIN.x + 17, BIN.y + BIN.h + 2, 20, 4);
   ents.forEach(e => { if (e.shadow) shadowAt(...e.shadow); });
   ents.sort((a, b) => a.y - b.y).forEach(e => e.f());
   drawParts();
   drawLamps(room);
   applyLighting(alarm);
+  drawMotes(room);
   drawSparks();
   drawStationLabels(stations);
 }
@@ -3224,7 +3261,12 @@ function uiBegin() { g = ctx; ctx.setTransform(view.uis * view.dpr, 0, 0, view.u
 function renderPlay(frozen) {
   ensureRoom(S.room);
   renderWorld(frozen);
-  const so = shakeOff(); ctx.setTransform(1, 0, 0, 1, 0, 0); blitWorld(view.wx + so.x, view.wy + so.y, W * view.ws, H * view.ws);
+  const so = shakeOff(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  { // a hard pixel frame around the playfield so it sits in the page instead of floating on black
+    const u = Math.max(1, Math.round(view.ws * view.dpr)), fx = Math.round((view.wx + so.x) * view.dpr), fy = Math.round((view.wy + so.y) * view.dpr), fw = Math.round(W * view.ws * view.dpr), fh = Math.round(H * view.ws * view.dpr);
+    ctx.fillStyle = '#07050c'; ctx.fillRect(fx - 3 * u, fy - 3 * u, fw + 6 * u, fh + 6 * u); ctx.fillStyle = '#3a3352'; ctx.fillRect(fx - 2 * u, fy - 2 * u, fw + 4 * u, fh + 4 * u); ctx.fillStyle = '#15111f'; ctx.fillRect(fx - u, fy - u, fw + 2 * u, fh + 2 * u);
+  }
+  blitWorld(view.wx + so.x, view.wy + so.y, W * view.ws, H * view.ws);
   uiBegin(); drawHUD(); if (!frozen) drawOverlays();
 }
 
@@ -3253,7 +3295,7 @@ function update(dt) {
 function render() {
   layout();
   buttons = []; curPage = null; PG = null;
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#1b1b19'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); const bgG = ctx.createLinearGradient(0, 0, 0, cv.height); bgG.addColorStop(0, '#1d1829'); bgG.addColorStop(1, '#0d0b14'); ctx.fillStyle = bgG; ctx.fillRect(0, 0, cv.width, cv.height);
   if (screen === 'title') renderTitle();
   else if (screen === 'howto') renderHow();
   else if (screen === 'board') renderBoard();
