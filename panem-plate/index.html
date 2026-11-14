@@ -1021,7 +1021,7 @@ function defaultSave() {
     endless: { board: [], bestScore: 0, mostServed: 0, bestChain: 0, runs: 0, bestMinutes: 0 },
     challenge: { stars: {}, best: {} },
     stats: { perfects: 0, shiftsPlayed: 0, customersServed: 0, customersLost: 0, totalCredits: 0, bestChainEver: 0 },
-    settings: { muted: false, hero: 'katniss', gfx: 'medium', diff: 'normal', shake: true, chat: true }, savedAt: null,
+    settings: { muted: false, hero: 'katniss', gfx: 'medium', diff: 'normal', shake: true, chat: true, music: true }, savedAt: null,
   };
 }
 const num = (v, lo, hi, def) => Number.isFinite(+v) ? clamp(Math.floor(+v), lo, hi) : def;
@@ -1053,7 +1053,7 @@ function normalizeSave(o) {
   const st = o.settings || {};
   d.settings.muted = !!st.muted; d.settings.hero = HEROES.some(h => h.id === st.hero) ? st.hero : 'katniss';
   d.settings.gfx = ['low', 'medium', 'high'].includes(st.gfx) ? st.gfx : 'medium';
-  d.settings.diff = DIFFS[st.diff] ? st.diff : 'normal'; d.settings.shake = st.shake !== false; d.settings.chat = st.chat !== false;
+  d.settings.diff = DIFFS[st.diff] ? st.diff : 'normal'; d.settings.shake = st.shake !== false; d.settings.chat = st.chat !== false; d.settings.music = st.music !== false;
   d.savedAt = typeof o.savedAt === 'string' ? o.savedAt.slice(0, 40) : null;
   syncHeroes(d);
   return d;
@@ -1122,6 +1122,110 @@ function noise(dur, { vol = .1, freq = 1000, type = 'lowpass', delay = 0, q = 1 
   gn.gain.setValueAtTime(vol, t0); gn.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
   s.connect(f); f.connect(gn); gn.connect(master); s.start(t0, Math.random()); s.stop(t0 + dur + .05);
 }
+// ---------------------------------------------------------------- music: "Mess Hall Shuffle", an original folk-diner tune in A minor
+// Sequenced live with WebAudio (no audio files). Banjo-and-whistle folk on top of a bouncy diner groove that gets busier as the shift heats up.
+const MUS = { bus: null, nextT: 0, step: 0, bar: 0, mode: null, level: 0, bpm: 108, bpmT: 108 };
+const MX = { ctx: null, dest: null, nb: null }; // where the instruments play: the live context or an offline render
+const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+const SONG_CH = ['Am', 'G', 'F', 'E', 'Am', 'G', 'E', 'Am', 'F', 'G', 'C', 'Am', 'F', 'G', 'E', 'E'];
+const CHORDS = { Am: [45, [57, 60, 64]], G: [43, [55, 59, 62]], F: [41, [57, 60, 65]], E: [40, [56, 59, 64]], C: [48, [55, 60, 64]] };
+// [16th step, midi note, length in 16ths] for each of the 16 bars
+const MELODY = [
+  [[0, 76, 2], [2, 74, 2], [4, 72, 4], [10, 69, 2], [12, 72, 4]],
+  [[0, 74, 3], [3, 71, 1], [4, 74, 2], [6, 79, 2], [8, 76, 6], [14, 74, 2]],
+  [[0, 72, 2], [2, 69, 2], [4, 72, 2], [6, 77, 2], [8, 76, 4], [12, 72, 4]],
+  [[0, 71, 4], [4, 68, 2], [6, 71, 2], [8, 76, 8]],
+  [[0, 76, 2], [2, 74, 2], [4, 72, 4], [10, 76, 2], [12, 81, 4]],
+  [[0, 79, 2], [2, 76, 2], [4, 74, 4], [8, 79, 2], [10, 76, 2], [12, 74, 4]],
+  [[0, 72, 2], [2, 74, 2], [4, 76, 4], [8, 74, 2], [10, 71, 2], [12, 68, 4]],
+  [[0, 69, 8], [10, 72, 2], [12, 71, 2], [14, 72, 2]],
+  [[0, 77, 2], [2, 76, 2], [4, 77, 2], [6, 81, 2], [8, 79, 8]],
+  [[0, 79, 2], [2, 77, 2], [4, 76, 2], [6, 74, 2], [8, 71, 4], [12, 74, 4]],
+  [[0, 76, 4], [4, 79, 2], [6, 76, 2], [8, 72, 6], [14, 74, 2]],
+  [[0, 76, 4], [4, 72, 2], [6, 69, 2], [8, 72, 8]],
+  [[0, 77, 2], [2, 81, 2], [4, 79, 2], [6, 77, 2], [8, 76, 4], [12, 72, 4]],
+  [[0, 74, 2], [2, 76, 2], [4, 79, 4], [8, 83, 4], [12, 79, 4]],
+  [[0, 80, 4], [4, 76, 2], [6, 74, 2], [8, 71, 4], [12, 68, 4]],
+  [[0, 76, 8], [8, 71, 2], [10, 74, 2], [12, 76, 2], [14, 80, 2]],
+];
+const BASS = [[0, 0, 2], [3, 0, 1], [4, 7, 2], [8, 0, 2], [11, 0, 1], [12, 7, 2], [14, 12, 2]];
+function mOsc(t, f, dur, type, vol, o = {}) {
+  const ctx = MX.ctx, osc = ctx.createOscillator(), gn = ctx.createGain(), rel = o.rel || .06, atk = o.attack || .005;
+  osc.type = type; osc.frequency.setValueAtTime(f, t); if (o.slide) osc.frequency.exponentialRampToValueAtTime(o.slide, t + dur);
+  let node = osc;
+  if (o.lp) { const fl = ctx.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = o.lp; osc.connect(fl); node = fl; }
+  if (o.vib) { const l = ctx.createOscillator(), lg = ctx.createGain(); l.frequency.value = 5.4; lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(f * o.vib, t + Math.min(.25, dur)); l.connect(lg); lg.connect(osc.frequency); l.start(t); l.stop(t + dur + rel + .05); }
+  gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(vol, t + atk);
+  if (o.pluck) gn.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  else { gn.gain.setValueAtTime(vol, t + Math.max(atk, dur - rel)); gn.gain.exponentialRampToValueAtTime(.0001, t + dur + rel); }
+  node.connect(gn); gn.connect(MX.dest); osc.start(t); osc.stop(t + dur + rel + .05);
+}
+function mNoise(t, dur, vol, freq, type, q = 1) {
+  const ctx = MX.ctx, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), gn = ctx.createGain();
+  s.buffer = MX.nb; f.type = type; f.frequency.value = freq; f.Q.value = q;
+  gn.gain.setValueAtTime(vol, t); gn.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  s.connect(f); f.connect(gn); gn.connect(MX.dest); s.start(t, Math.random() * 1.5); s.stop(t + dur + .05);
+}
+const INST = {
+  kick: (t, v) => mOsc(t, 140, .2, 'sine', v, { slide: 42, pluck: true }),
+  snare: (t, v) => { mNoise(t, .13, v, 1900, 'bandpass', .7); mOsc(t, 185, .07, 'triangle', v * .5, { pluck: true }); },
+  hat: (t, v) => mNoise(t, .035, v, 7600, 'highpass'),
+  shaker: (t, v) => mNoise(t, .06, v, 5200, 'bandpass', 1.4),
+  bass: (t, f, d) => { mOsc(t, f, d, 'triangle', .16, { pluck: true }); mOsc(t, f, d * .8, 'square', .045, { lp: 520, pluck: true }); },
+  keys: (t, f, d, v) => { mOsc(t, f, d, 'triangle', v, { pluck: true }); mOsc(t, f * 2, d * .6, 'sine', v * .35, { pluck: true }); },
+  banjo: (t, f, d) => mOsc(t, f, d, 'sawtooth', .032, { lp: 2800, pluck: true }),
+  whistle: (t, f, d) => mOsc(t, f * 2, d, 'sine', .055, { attack: .03, rel: .09, vib: .007 }),
+  lead: (t, f, d) => { mOsc(t, f, d, 'square', .03, { lp: 2300, attack: .01, rel: .07, vib: .005 }); mOsc(t, f, d, 'triangle', .05, { attack: .01, rel: .07, vib: .005 }); },
+};
+// one 16th-note step. menu = the calmer title-screen arrangement; lv 0-2 = how busy the shift is
+function musicStep(t, s, bar, lv, menu) {
+  const [root, tones] = CHORDS[SONG_CH[bar]], st = 60 / MUS.bpm / 4;
+  if (menu) {
+    if (s === 0) INST.kick(t, .18);
+    if (s % 4 === 2) INST.shaker(t, .045);
+  } else {
+    if (s === 0 || s === 8 || (lv >= 2 && s === 10)) INST.kick(t, lv ? .5 : .36);
+    if (lv >= 1 && (s === 4 || s === 12)) INST.snare(t, .2);
+    if (s % 2 === 0) INST.hat(t, lv ? (s % 4 === 2 ? .07 : .035) : (s % 4 === 2 ? .04 : 0));
+    if (lv === 0 && s % 4 === 2) INST.shaker(t, .035);
+  }
+  for (const [bs, iv, len] of BASS) if (bs === s && (!menu || bs % 4 === 0)) INST.bass(t, mtof(root + iv), st * len * .95);
+  if (s % 4 === 2) tones.forEach(m => INST.keys(t, mtof(m), st * 1.4, menu ? .028 : lv ? .045 : .036));
+  if (!menu && (lv >= 2 || (lv >= 1 && bar >= 8))) { const roll = [0, 1, 2, 1]; INST.banjo(t, mtof(tones[roll[s % 4]] + 12), st * 1.6); }
+  for (const [ms, m, len] of MELODY[bar]) if (ms === s) (menu || lv === 0 ? INST.whistle : INST.lead)(t, mtof(m), st * len * .92);
+}
+function ensureMusicBus() {
+  if (MUS.bus || !AC) return;
+  MUS.bus = AC.createGain(); MUS.bus.gain.value = 0; MUS.bus.connect(master);
+  // a short slap-back echo makes it sound like a room instead of a chip
+  const d = AC.createDelay(1), fb = AC.createGain(), wet = AC.createGain(); d.delayTime.value = .19; fb.gain.value = .22; wet.gain.value = .16;
+  MUS.bus.connect(d); d.connect(fb); fb.connect(d); d.connect(wet); wet.connect(master);
+}
+function musicTick() {
+  if (!AC || !master || AC.state !== 'running') return;
+  ensureMusicBus();
+  let mode = !save.settings.music || muted || screen === 'results' || screen === 'initials' ? null : screen === 'play' ? 'play' : 'menu', lv = 0, vol = .62;
+  if (mode === 'play' && S) {
+    const wi = currentWave(), minutes = S.t / 60;
+    lv = S.mode === 'endless' ? (minutes < 2 ? 0 : minutes < 5 ? 1 : 2) : wi === 2 ? 2 : wi === 1 || S.lastCall ? 1 : 0;
+    if ((S.ev && S.ev.kind === 'drill') || S.groups.some(gp => gp.boss && gp.state !== 'leave')) lv = 2;
+    if (paused) vol = .2;
+  }
+  const now = AC.currentTime;
+  MUS.bus.gain.setTargetAtTime(mode ? vol : 0, now, mode ? .25 : .4);
+  if (!mode) { MUS.mode = null; return; }
+  if (mode !== MUS.mode) { MUS.mode = mode; MUS.bar = 0; MUS.step = 0; MUS.nextT = now + .08; MUS.bpm = MUS.bpmT = mode === 'menu' ? 108 : 120; }
+  MUS.level = lv; MUS.bpmT = mode === 'menu' ? 108 : [120, 126, 132][lv];
+  if (MUS.nextT < now - .1) MUS.nextT = now + .05;
+  MX.ctx = AC; MX.dest = MUS.bus; MX.nb = noiseBuf;
+  while (MUS.nextT < now + .25) {
+    const st = 60 / MUS.bpm / 4, sw = MUS.step % 2 ? st * .16 : 0; // a little shuffle swing
+    musicStep(MUS.nextT + sw, MUS.step, MUS.bar, lv, mode === 'menu');
+    MUS.nextT += st;
+    if (++MUS.step === 16) { MUS.step = 0; MUS.bar = (MUS.bar + 1) % 16; MUS.bpm = MUS.bpmT; }
+  }
+}
+function setMusic(on) { save.settings.music = on; writeSave(save); }
 const sfx = {
   tap() { tone(660, .05, { vol: .035 }); },
   select() { tone(523, .06, { vol: .045 }); tone(784, .08, { vol: .045, delay: .05 }); },
@@ -3263,6 +3367,9 @@ function renderSettings() {
   pText('DINER CHATTER', C.amb);
   pButtons([{ label: save.settings.chat ? 'CHATTER: ON' : 'CHATTER: OFF', on: () => { save.settings.chat = !save.settings.chat; writeSave(save); }, z: 1 }], 26);
   pText('SPEECH BUBBLES WITH DISTRICT GOSSIP, JOKES AND TASTING REACTIONS.', C.mute);
+  pText('MUSIC', C.amb);
+  pButtons([{ label: save.settings.music ? 'MUSIC: ON' : 'MUSIC: OFF', on: () => setMusic(!save.settings.music), z: 1 }], 26);
+  pText('MESS HALL SHUFFLE: AN ORIGINAL FOLK-DINER TUNE THAT PICKS UP AS THE SHIFT GETS BUSY.', C.mute);
   pText('SOUND', C.amb);
   pButtons([{ label: muted ? 'SOUND: OFF' : 'SOUND: ON', on: () => setMuted(!muted), z: 1 }], 26);
   pButtons([{ label: 'BACK', on: () => { screen = settingsBack; if (settingsBack === 'play') paused = true; } }], 28);
@@ -3370,7 +3477,7 @@ function renderPausePage() {
   pButtons([{ label: 'RESUME', on: () => { paused = false; setAmbient(true); }, primary: true }], 30);
   pText('GRAPHICS', C.dim, 'c');
   pButtons(['low', 'medium', 'high'].map(v => ({ label: v.toUpperCase(), on: () => setGfx(v), sel: GFX === v, z: 1 })), 24, 80);
-  pButtons([{ label: muted ? 'SOUND: OFF' : 'SOUND: ON', on: () => setMuted(!muted), z: 1 }], 24);
+  pButtons([{ label: muted ? 'SOUND: OFF' : 'SOUND: ON', on: () => setMuted(!muted), z: 1 }, { label: save.settings.music ? 'MUSIC: ON' : 'MUSIC: OFF', on: () => setMusic(!save.settings.music), z: 1 }], 24, 100);
   if (S.mode === 'endless') pButtons([{ label: 'END RUN AND SCORE', on: () => { paused = false; endSession(); }, amber: true, z: 1 }], 24);
   else pButtons([{ label: 'RESTART SHIFT', on: () => startSession(S.mode === 'challenge' ? challengeDef(S.def.ci) : levelDef(S.def.li), S.hero), z: 1 }], 24);
   pButtons([{ label: 'QUIT (NO SAVE)', on: () => { paused = false; screen = S.mode === 'endless' ? 'endless' : S.mode === 'challenge' ? 'challenges' : 'board'; S = null; setAmbient(false); }, z: 1 }], 24);
@@ -3440,6 +3547,7 @@ function frame(now) {
   let dt = Math.min(.1, (now - last) / 1000) * SPEED; last = now;
   while (dt > 0) { const st = Math.min(dt, 1 / 30); update(st); dt -= st; }
   render();
+  try { musicTick(); } catch (e) { }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -3448,7 +3556,7 @@ requestAnimationFrame(frame);
 window.PP = {
   get screen() { return screen; }, set screen(v) { screen = v; }, get S() { return S; }, get save() { return save; }, get buttons() { return buttons; }, get view() { return view; }, get gfx() { return GFX; },
   tapWorld: (x, y) => { if (screen === 'play' && !paused) playTap(x, y); }, tapUI: (x, y) => { const b = hitButton({ x, y }); if (b && !b.disabled) { b.on(); return true; } return false; },
-  levelDef, startSession, endlessDef, challengeDef, chooseOrders, LIGHT, openCall, callAlly, CHALLENGES, BOSSES, ALLY, NLEV, get ally() { return S && S.ally; }, openLevel, setGfx, checkSecrets, scrolls, heroUnlocked, endSession: () => endSession(), startEvent: k => startEvent(k), get toasts() { return toasts; }, get PG() { return PG; }, get selHero() { return selHero; }, get paused() { return paused; },
+  get music() { return MUS; }, musicStep, MX, INST, levelDef, startSession, endlessDef, challengeDef, chooseOrders, LIGHT, openCall, callAlly, CHALLENGES, BOSSES, ALLY, NLEV, get ally() { return S && S.ally; }, openLevel, setGfx, checkSecrets, scrolls, heroUnlocked, endSession: () => endSession(), startEvent: k => startEvent(k), get toasts() { return toasts; }, get PG() { return PG; }, get selHero() { return selHero; }, get paused() { return paused; },
   setSave: s => { save = normalizeSave(s); checkSecrets(save); writeSave(save); paintedRoom = null; },
 };
 window.MJD = window.PP;
