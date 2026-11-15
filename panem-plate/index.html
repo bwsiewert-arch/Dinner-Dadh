@@ -9,10 +9,11 @@
   canvas{display:block;position:absolute;left:0;top:0;image-rendering:pixelated;image-rendering:crisp-edges}
   #modal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(14,10,26,.8);z-index:5;padding:16px;box-sizing:border-box}
   #modal[hidden]{display:none}
-  #modal .box{width:min(520px,100%);background:#332f3f;border:3px solid #b3aea2;box-shadow:0 0 0 3px #1b1626,0 10px 40px rgba(0,0,0,.6);padding:16px;box-sizing:border-box;color:#f3f1e8;font:14px/1.45 ui-monospace,Menlo,Consolas,"Courier New",monospace}
+  #modal .box{max-height:100%;overflow:auto;width:min(520px,100%);background:#332f3f;border:3px solid #b3aea2;box-shadow:0 0 0 3px #1b1626,0 10px 40px rgba(0,0,0,.6);padding:16px;box-sizing:border-box;color:#f3f1e8;font:14px/1.45 ui-monospace,Menlo,Consolas,"Courier New",monospace}
   #modal h2{margin:0 0 8px;font-size:16px;letter-spacing:2px;color:#cdbff1}
   #modal p{margin:0 0 10px;color:#c6c5bc}
-  #modal textarea{width:100%;height:130px;box-sizing:border-box;background:#211e2a;color:#f3f1e8;border:2px solid #6f6f6a;padding:8px;font:12px/1.4 ui-monospace,Menlo,Consolas,"Courier New",monospace;resize:vertical;user-select:text;-webkit-user-select:text}
+  @media (max-height:520px){#modal textarea{height:64px!important}}
+  #modal textarea{width:100%;height:130px;box-sizing:border-box;background:#211e2a;color:#f3f1e8;border:2px solid #6f6f6a;padding:8px;font:16px/1.4 ui-monospace,Menlo,Consolas,"Courier New",monospace;resize:vertical;user-select:text;-webkit-user-select:text}
   #modal textarea:focus{outline:none;border-color:#9a86c8}
   #modal .row{display:flex;gap:8px;margin-top:10px}
   #modal button{flex:1;padding:10px;background:#4f4a5e;color:#f3f1e8;border:2px solid #1b1626;box-shadow:inset 0 2px 0 #6f6984;font:bold 13px ui-monospace,Menlo,Consolas,"Courier New",monospace;letter-spacing:1px;cursor:pointer}
@@ -28,7 +29,7 @@
     <p id="mText"></p>
     <textarea id="mArea" spellcheck="false" autocomplete="off"></textarea>
     <div class="row"><button id="mOk" class="primary">COPY</button><button id="mCancel">CLOSE</button></div>
-    <p id="mMsg"></p>
+    <p id="mMsg" aria-live="polite"></p>
   </div>
 </div>
 <script>
@@ -49,7 +50,8 @@ let g = world.getContext('2d');
 let GS = 1; // world supersample (2 on High graphics)
 g.imageSmoothingEnabled = false;
 const QS = new URLSearchParams(location.search);
-const SPEED = (() => { const v = +QS.get('speed'); return v > 0 ? Math.min(20, v) : 1; })();
+const DEV = QS.get('devtools') === '1'; // test hooks and the speed override only exist with ?devtools=1
+const SPEED = (() => { const v = DEV ? +QS.get('speed') : 0; return v > 0 ? Math.min(20, v) : 1; })();
 
 // ---------------------------------------------------------------- utils
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -108,11 +110,27 @@ const FONT_SRC = {
 const FONT = {};
 for (const [k, v] of Object.entries(FONT_SRC)) { const rows = v.split(' '); const pts = []; rows.forEach((r, y) => { for (let x = 0; x < 5; x++) if (r[x] === '1') pts.push(x, y); }); FONT[k] = pts; }
 const textW = (s, z = 1) => String(s).length * 6 * z - z;
+// Pixel text is cached: each distinct (string, color, size, shadow) is drawn once to a small canvas and then blitted,
+// instead of one fillRect per lit pixel every frame. Least-recently-used entries are dropped past 400.
+const TXC = new Map();
+function txCached(key, w, h, paint) {
+  let e = TXC.get(key); if (e) { TXC.delete(key); TXC.set(key, e); return e; }
+  e = mk(Math.max(1, w), Math.max(1, h)); paint(e.getContext('2d')); TXC.set(key, e);
+  if (TXC.size > 400) TXC.delete(TXC.keys().next().value);
+  return e;
+}
+function blitText(c, e, x, y, col) { const sm = c.imageSmoothingEnabled; c.imageSmoothingEnabled = false; c.drawImage(e, x, y); c.imageSmoothingEnabled = sm; c.fillStyle = col; }
 function text(c, s, x, y, col, z = 1, align, shadow) {
+  s = String(s).toUpperCase(); if (!s) return;
+  if (align === 'c') x -= Math.floor(textW(s, z) / 2); else if (align === 'r') x -= textW(s, z);
+  x = Math.round(x); y = Math.round(y);
+  blitText(c, txCached('T' + z + '|' + col + '|' + (shadow || '') + '|' + s, s.length * 6 * z, 7 * z + (shadow ? z : 0), cc => textRaw(cc, s, 0, 0, col, z, null, shadow)), x, y, col);
+}
+function textRaw(c, s, x, y, col, z = 1, align, shadow) {
   s = String(s).toUpperCase();
   if (align === 'c') x -= Math.floor(textW(s, z) / 2); else if (align === 'r') x -= textW(s, z);
   x = Math.round(x); y = Math.round(y);
-  if (shadow) { text(c, s, x, y + z, shadow, z); }
+  if (shadow) { textRaw(c, s, x, y + z, shadow, z); }
   c.fillStyle = col;
   for (let i = 0; i < s.length; i++) {
     const p = FONT[s[i]]; if (!p) continue;
@@ -121,8 +139,10 @@ function text(c, s, x, y, col, z = 1, align, shadow) {
 }
 // tiny 3x5 font for dish label chips
 const F3 = { A: '010101111101101', B: '110101110101110', C: '011100100100011', D: '110101101101110', E: '111100110100111', F: '111100110100100', G: '011100101101011', H: '101101111101101', I: '111010010010111', J: '001001001101010', K: '101101110101101', L: '100100100100111', M: '101111101101101', N: '101111111111101', O: '010101101101010', P: '110101110100100', Q: '010101101110011', R: '110101110101101', S: '011100010001110', T: '111010010010010', U: '101101101101111', V: '101101101101010', W: '101101111111101', X: '101101010101101', Y: '101101010010010', Z: '111001010100111', ' ': '000000000000000', '-': '000000111000000', '.': '000000000000010' };
+Object.assign(F3, { 0: '111101101101111', 1: '010110010010111', 2: '111001111100111', 3: '111001111001111', 4: '101101111001001', 5: '111100111001111', 6: '111100111101111', 7: '111001010010010', 8: '111101111101111', 9: '111101111001111' });
 const text3W = s => String(s).length * 4 - 1;
-function text3(c, s, x, y, col) { s = String(s).toUpperCase(); c.fillStyle = col; x = Math.round(x); y = Math.round(y); for (let i = 0; i < s.length; i++) { const gl = F3[s[i]]; if (!gl) continue; for (let p = 0; p < 15; p++) if (gl.charCodeAt(p) === 49) c.fillRect(x + i * 4 + (p % 3), y + ((p / 3) | 0), 1, 1); } }
+function text3(c, s, x, y, col) { s = String(s).toUpperCase(); if (!s) return; blitText(c, txCached('3|' + col + '|' + s, s.length * 4, 5, cc => text3Raw(cc, s, 0, 0, col)), Math.round(x), Math.round(y), col); }
+function text3Raw(c, s, x, y, col) { s = String(s).toUpperCase(); c.fillStyle = col; x = Math.round(x); y = Math.round(y); for (let i = 0; i < s.length; i++) { const gl = F3[s[i]]; if (!gl) continue; for (let p = 0; p < 15; p++) if (gl.charCodeAt(p) === 49) c.fillRect(x + i * 4 + (p % 3), y + ((p / 3) | 0), 1, 1); } }
 // wrap text to a pixel width
 function wrap(s, maxW, z = 1) {
   const words = String(s).split(' '), lines = []; let cur = '';
@@ -477,6 +497,7 @@ const DISHES = {
   peasoup: { name: 'PEA SOUP', short: 'PEASOUP', col: '#8ccf3a', prep: .45, eat: 6, value: 6, hot: true, station: 'pot', series: false, note: 'A simple green soup from the 13 kitchens. (Mockingjay)' },
   fish: { name: 'FISH AND OKRA STEW', short: 'FISH', col: '#2f6fd8', prep: .6, eat: 7, value: 8, hot: true, station: 'pot', series: false, note: 'Fish and okra stew, a taste of the coastal districts. (Mockingjay)' },
   beef: { name: 'BEEF STEW WITH POTATOES', short: 'BEEF', col: '#8a8a2e', prep: .6, eat: 7, value: 8, hot: true, station: 'pot', series: false, note: 'Slow beef stew with chunks of potato. (Mockingjay)' },
+  // cake is never ordered: Peeta serves it as a bonus to tables already eating (+15 credits per diner), so it has no till value
   cake: { name: 'CAKE SLICE', short: 'CAKE', col: '#f59ac2', prep: .4, eat: 5, value: 0, hot: false, station: 'cake', series: false, note: 'Frosted cake painted with sugar flowers. (Mockingjay)' },
   lamb: { name: 'LAMB STEW WITH DRIED PLUMS', short: 'LAMB', col: '#6c2a6a', prep: .9, eat: 7.5, value: 11, hot: true, station: 'pot', series: true, note: 'A Capitol favorite: tender lamb with dried plums. (The Hunger Games)' },
   cheesebun: { name: 'CHEESE BUNS', short: 'BUNS', col: '#f6d13a', prep: .35, eat: 5, value: 7, hot: false, station: 'display', series: true, note: 'Soft buns baked with cheese, a bakery treat from District 12. (Catching Fire)' },
@@ -866,7 +887,7 @@ const HEROES = [
   { id: 'finnick', name: 'FINNICK', power: 'CHARM: MATCH, CHAIN AND EVENT BONUSES X1.5', ch: 2 },
   { id: 'haymitch', name: 'HAYMITCH', power: 'CHAIN BONUSES SCORE DOUBLE, BUT WALKS SLOWEST', ch: 3 },
   { id: 'peeta', name: 'PEETA', power: 'BAKER: SERVE CAKE TO EATING TABLES FOR A BIG BONUS', ch: 4, only: 4 },
-  { id: 'lucy', name: 'LUCY GRAY', power: 'HER SONG REFILLS THE MOST IMPATIENT TABLE (COOLDOWN)', secret: true, hint: 'SERVE 250 DINERS IN TOTAL', test: s => s.stats.customersServed >= 250 },
+  { id: 'lucy', name: 'LUCY GRAY', power: 'HER SONG GIVES THE MOST IMPATIENT TABLE +2.5 HEARTS (COOLDOWN)', secret: true, hint: 'SERVE 250 DINERS IN TOTAL', test: s => s.stats.customersServed >= 250 },
   { id: 'lenore', name: 'LENORE DOVE', power: 'A GOOSE SOMETIMES DELIVERS A FINISHED DISH BY ITSELF', secret: true, hint: 'EARN 25 STARS', test: s => totalStarsOf(s) >= 25 },
   { id: 'younghaymitch', name: 'YOUNG HAYMITCH', power: 'FASTEST ON HIS FEET. PASSING A TABLE LIFTS ITS PATIENCE', secret: true, hint: 'EARN A MOCKINGJAY PERFECT', test: s => s.stats.perfects >= 1 },
   { id: 'youngsnow', name: 'CORIOLANUS', power: 'BONUS CREDITS WHEN A TABLE LEAVES AT FULL PATIENCE', secret: true, hint: 'SCORE 1500 IN ONE ENDLESS RUN', test: s => s.endless.bestScore >= 1500 },
@@ -975,35 +996,61 @@ function levelMenu(li, meal, ch) {
   }
   return menu;
 }
+// ---------------------------------------------------------------- balance tuning: every career and session knob in one place
+const TUNING = {
+  // credit goals: base + per level (chapters 1-5) or encore base + per level after the finale, + per dish beyond 3, then x chapter multiplier
+  goalBase: 170, goalPerLevel: 12, goalEncoreBase: 228, goalEncorePerLevel: 5, goalPerExtraDish: 10, goalWedding: 500,
+  chapterGoalMul: [1.25, 1.2, 1.25, 1.15, 1, .9, .85, 1], // out-of-range chapters fall back to 1
+  bossLenExp: .85, bossGoalPerParty: 110, expertMul: 1.35,
+  // difficulty curve: levels 1-20 run 0..1, encore levels add this much per level
+  encoreDiffPerLevel: .02, patiencePerDiff: .25,
+  // shift length and last call
+  shiftLen: 180, weddingLen: 210, lastCall: 146, weddingLastCall: 176,
+  // orders: chance a diner adds a side, and the chance of a party of four
+  extraPStart: 3, extraPPerLevel: .045, extraPMax: .8, p4Start: 7, p4PerLevel: .006, p4Max: .1, refillFromLevel: 8,
+  // patience drain: seconds per heart = divisor x diner patience (bigger = slower)
+  // line and seated-ordering drain at the same rate (was 10 and 8)
+  drainQueue: 9, drainOrdering: 9, drainDone: 10, rushPatienceMul: 1.1, fourTopPatience: 1.3,
+  podiumMul: .75, benchMul: 1.25, primAuraMul: 1.65, primAuraRange: 140,
+  // meals: each dish beyond the first adds this share of the longest dish's eat time, up to eatMaxMul x
+  eatPerExtraDish: .15, eatMaxMul: 2,
+  lucySongHearts: 2.5, // Lucy Gray's song: hearts added to the most impatient party (was a full refill)
+  // pantry refills
+  refillEvery: 50, refillAmount: 4, endlessRefillEvery: 60, endlessRefillAmount: 6,
+  // endless scaling per minute
+  endlessPatiencePerMin: .07, endlessGapStart: 8.5, endlessGapPerMin: .85, endlessGapMin: 2.6, endlessPairStart: .3, endlessPairPerMin: .06, endlessPairMax: .75,
+  // waves on a 180 s shift (scaled to other lengths): times, gap between parties (minus gapDiff x difficulty), pair chance (plus pairDiff x difficulty)
+  waves: [{ name: 'QUIET', start: 0, end: 46, gap: [11, 14], gapDiff: 2, pair: .2, pairDiff: .2 }, { name: 'BUSY', start: 54, end: 106, gap: [7.5, 9.5], gapDiff: 1.6, pair: .35, pairDiff: .2 }, { name: 'RUSH', start: 112, end: 146, gap: [5.6, 7], gapDiff: 1.2, pair: .5, pairDiff: .2 }],
+  weddingWaves: [{ name: 'GUESTS', start: 0, end: 50, gap: [7, 9], pair: .5 }, { name: 'TOASTS', start: 58, end: 120, gap: [5.2, 6.4], pair: .55 }, { name: 'RUSH', start: 126, end: 176, gap: [3.9, 4.9], pair: .65 }],
+};
+const T = TUNING;
 function wavesFor(diff, len) {
-  const f = len / 180, s = x => Math.round(x * f);
-  return [{ name: 'QUIET', start: 0, end: s(46), gap: [11 - diff * 2, 14 - diff * 2], pair: .2 + diff * .2 }, { name: 'BUSY', start: s(54), end: s(106), gap: [7.5 - diff * 1.6, 9.5 - diff * 1.6], pair: .35 + diff * .2 }, { name: 'RUSH', start: s(112), end: s(146), gap: [5.6 - diff * 1.2, 7 - diff * 1.2], pair: .5 + diff * .2 }];
+  const f = len / T.shiftLen, s = x => Math.round(x * f);
+  return T.waves.map(w => ({ name: w.name, start: s(w.start), end: s(w.end), gap: [w.gap[0] - diff * w.gapDiff, w.gap[1] - diff * w.gapDiff], pair: w.pair + diff * w.pairDiff }));
 }
 function levelDef(li) {
   const ch = Math.floor(li / 4), l = li % 4, boss = BOSSES[li] || null, meal = li === 19 ? 'wedding' : boss ? 'dinner' : MEAL_ORDER[li % 3];
   const menu = levelMenu(li, meal, ch);
-  const diff = li < 20 ? li / 19 : 1 + (li - 19) * .02;
-  const len = li === 19 ? 210 : boss ? boss.len : 180;
-  // chapters 1-5 climb 12 per level; the encore chapters level off, and bosses add their VIP bonuses on top
-  let goal = li === 19 ? 500 : Math.round((170 + (li < 20 ? li * 12 : 228 + (li - 19) * 5) + (menu.length - 3) * 10) / 10) * 10;
-  if (boss) goal = Math.round((goal * Math.pow(len / 180, .85) + boss.parties.length * 160) / 10) * 10;
-  else if (li !== 19) goal = Math.round(goal * [1.25, 1.2, 1.25, 1.15, 1, 1, 1, 1][ch] / 10) * 10; // bigger orders pay more, so goals rose with them
-  const waves = li === 19
-    ? [{ name: 'GUESTS', start: 0, end: 50, gap: [7, 9], pair: .5 }, { name: 'TOASTS', start: 58, end: 120, gap: [5.2, 6.4], pair: .55 }, { name: 'RUSH', start: 126, end: 176, gap: [3.9, 4.9], pair: .65 }]
-    : wavesFor(diff, len);
+  const diff = li < 20 ? li / 19 : 1 + (li - 19) * T.encoreDiffPerLevel;
+  const len = li === 19 ? T.weddingLen : boss ? boss.len : T.shiftLen;
+  // chapters 1-5 climb per level; the encore chapters level off, and bosses add their VIP bonuses on top
+  let goal = li === 19 ? T.goalWedding : Math.round((T.goalBase + (li < 20 ? li * T.goalPerLevel : T.goalEncoreBase + (li - 19) * T.goalEncorePerLevel) + (menu.length - 3) * T.goalPerExtraDish) / 10) * 10;
+  if (boss) goal = Math.round((goal * Math.pow(len / T.shiftLen, T.bossLenExp) + boss.parties.length * T.bossGoalPerParty) / 10) * 10;
+  else if (li !== 19) goal = Math.round(goal * (T.chapterGoalMul[ch] ?? 1) / 10) * 10; // bigger orders pay more, so goals rose with them
+  const waves = li === 19 ? T.weddingWaves.map(w => Object.assign({}, w, { gap: w.gap.slice() })) : wavesFor(diff, len);
   goal = dgoal(goal);
   if (boss) { waves[0].name = 'DOORS OPEN'; waves[1].name = 'FULL HOUSE'; waves[2].name = 'BOSS RUSH'; }
   return {
-    mode: 'career', li, ch, l, meal, menu, goal, expert: Math.round(goal * 1.35 / 10) * 10, len, diff, waves, boss, refill: li >= 8,
-    extraP: li < 4 ? 0 : Math.min(.8, (li - 3) * .045), p4: li < 8 ? 0 : Math.min(.1, (li - 7) * .006),
-    patience: 1 + diff * .25, lastCall: li === 19 ? 176 : boss ? boss.last : 146,
-    event: li === 0 || boss ? null : (li === 19 ? 'propo' : (Math.random() < (ch === 0 ? .4 : .7) ? pick(['propo', 'drill', 'hungry']) : null)),
+    mode: 'career', li, ch, l, meal, menu, goal, expert: Math.round(goal * T.expertMul / 10) * 10, len, diff, waves, boss, refill: li >= T.refillFromLevel,
+    extraP: li < 4 ? 0 : Math.min(T.extraPMax, (li - T.extraPStart) * T.extraPPerLevel), p4: li < 8 ? 0 : Math.min(T.p4Max, (li - T.p4Start) * T.p4PerLevel),
+    patience: 1 + diff * T.patiencePerDiff, lastCall: li === 19 ? T.weddingLastCall : boss ? boss.last : T.lastCall,
+    event: li === 0 || boss ? null : li === 19 ? 'propo' : (er => er() < (ch === 0 ? .4 : .7) ? ['propo', 'drill', 'hungry'][Math.floor(er() * 3)] : null)(mulberry(li * 7919 + 101)), // fixed per level, like the menu
   };
 }
 function challengeDef(ci) {
   const c = CHALLENGES[ci];
-  return { mode: 'challenge', li: -1, ci, cid: c.id, name: c.name, ch: c.ch, l: 0, meal: c.meal, menu: levelMenu(40 + ci, c.meal, c.ch), goal: dgoal(c.goal), expert: Math.round(dgoal(c.goal) * 1.35 / 10) * 10, len: c.len, diff: c.diff,
-    waves: wavesFor(c.diff, c.len), patience: c.patience || (1 + c.diff * .25), lastCall: Math.round(146 * c.len / 180), event: null, boss: null, refill: !c.portions, extraP: [0, .15, .3, .45, .55][c.ch] || .55, p4: c.ch >= 3 ? .12 : c.ch === 2 ? .06 : 0, only: c.only || null, gapMul: c.gapMul || 1, pairAll: c.pair || null, dim: !!c.dim, portions: c.portions || PORTIONS, chainMul: c.chainMul || 1 };
+  return { mode: 'challenge', li: -1, ci, cid: c.id, name: c.name, ch: c.ch, l: 0, meal: c.meal, menu: levelMenu(40 + ci, c.meal, c.ch), goal: dgoal(c.goal), expert: Math.round(dgoal(c.goal) * T.expertMul / 10) * 10, len: c.len, diff: c.diff,
+    waves: wavesFor(c.diff, c.len), patience: c.patience || (1 + c.diff * T.patiencePerDiff), lastCall: Math.round(T.lastCall * c.len / T.shiftLen), event: null, boss: null, refill: !c.portions, extraP: [0, .15, .3, .45, .55][c.ch] || .55, p4: c.ch >= 3 ? .12 : c.ch === 2 ? .06 : 0, only: c.only || null, gapMul: c.gapMul || 1, pairAll: c.pair || null, dim: !!c.dim, portions: c.portions || PORTIONS, chainMul: c.chainMul || 1 };
 }
 function endlessDef() {
   return { mode: 'endless', ch: 4, meal: 'dinner', menu: ['venison', 'peasoup', 'squash', 'fish', 'beef'], goal: 0, expert: 0, len: Infinity, diff: 0, waves: null, patience: 1, lastCall: Infinity, event: null };
@@ -1029,6 +1076,7 @@ function normalizeSave(o) {
   if (!o || typeof o !== 'object') throw new Error('That is not a Panem Plate save code.');
   if (o.game === 'mess-hall-rush') return migrateOld(o);
   if (o.game !== 'mockingjay-dash' && o.game !== 'panem-plate') throw new Error('That is not a Panem Plate save code.');
+  if (o.version !== undefined && !(+o.version <= 3)) { const e = new Error('That save is from a newer version of Panem Plate.'); e.newer = true; throw e; } // v1-v3 load as before
   const d = defaultSave(), c = o.career || {};
   d.career.unlocked = num(c.unlocked, 0, NLEV, 0);
   for (const k of ['stars', 'best', 'perfect', 'storySeen']) if (c[k] && typeof c[k] === 'object') for (const [i, v] of Object.entries(c[k])) if (/^\d{1,2}$/.test(i) && +i < NLEV) d.career[k][i] = k === 'stars' ? num(v, 0, 3, 0) : k === 'best' ? num(v, -9999, 99999, 0) : !!v;
@@ -1071,16 +1119,32 @@ function migrateOld(o) {
   syncHeroes(d); return d;
 }
 function syncHeroes(d) { const ch = Math.floor(Math.min(19, d.career.unlocked) / 4); HEROES.forEach(h => { if (!h.secret && h.ch <= ch && !d.heroes.includes(h.id)) d.heroes.push(h.id); }); }
+// Saves: the main key, a backup of the last good save, then the old Mess Hall Rush key. A save that fails
+// to load is stashed (never silently destroyed), and a save from a newer version locks writes instead of being overwritten.
+const BAK_KEY = SAVE_KEY + '.bak', BAD_KEY = SAVE_KEY + '.corrupt';
+let saveNotice = null, saveLocked = false;
 function readSave() {
-  let raw = null, old = null;
-  try { raw = localStorage.getItem(SAVE_KEY); if (!raw) old = localStorage.getItem(OLD_KEY); } catch (e) { storageOK = false; raw = memSave; }
-  try { if (raw) return normalizeSave(JSON.parse(raw)); if (old) { const m = normalizeSave(JSON.parse(old)); writeSave(m); return m; } } catch (e) { }
+  let raw = null, bak = null, old = null;
+  try { raw = localStorage.getItem(SAVE_KEY); bak = localStorage.getItem(BAK_KEY); old = localStorage.getItem(OLD_KEY); } catch (e) { storageOK = false; raw = memSave; }
+  const tryLoad = txt => { try { return txt ? normalizeSave(JSON.parse(txt)) : null; } catch (e) { if (e && e.newer) throw e; return null; } };
+  try {
+    const main = tryLoad(raw); if (main) return main;
+    if (raw) { try { localStorage.setItem(BAD_KEY, raw); } catch (e) { } }
+    const b = tryLoad(bak); if (b) { if (raw) saveNotice = 'SAVE WAS DAMAGED: RESTORED FROM BACKUP'; return b; }
+    const m = tryLoad(old); if (m) { if (!raw) writeSave(m); else saveNotice = 'SAVE WAS DAMAGED: RESTORED FROM THE OLDER SAVE'; return m; }
+    if (raw) saveNotice = 'SAVE WAS DAMAGED: STARTING FRESH (A COPY WAS KEPT)';
+  } catch (e) { saveLocked = true; saveNotice = 'THIS SAVE IS FROM A NEWER VERSION: PROGRESS WILL NOT BE SAVED HERE'; }
   return defaultSave();
 }
 function writeSave(s) {
   s.savedAt = new Date().toISOString();
   const raw = JSON.stringify(s); memSave = raw;
-  try { localStorage.setItem(SAVE_KEY, raw); storageOK = true; } catch (e) { storageOK = false; }
+  if (saveLocked) return;
+  try {
+    const prev = localStorage.getItem(SAVE_KEY);
+    if (prev && prev !== raw) { try { normalizeSave(JSON.parse(prev)); localStorage.setItem(BAK_KEY, prev); } catch (e) { } } // only a good save becomes the backup
+    localStorage.setItem(SAVE_KEY, raw); storageOK = true;
+  } catch (e) { storageOK = false; }
 }
 let save = readSave();
 const pendingUnlocks = checkSecrets(save); // milestones already met by an older save unlock on first load
@@ -1327,6 +1391,7 @@ function genRoom(def, heroId) {
     if (need.every(([x, y]) => { const c = cellOf(x, y); return !room.grid[c] && seen[c]; })) { room.start = start; return room; }
   }
   // fallback: a fixed safe layout
+  console.warn('genRoom: no valid random layout after 80 tries, using the fixed fallback room');
   const tables = [[216, 232], [528, 232], [216, 416], [528, 416], [372, 328]].slice(0, n).map(([cx, cy], i) => ({ cx, cy, col: i % 4 }));
   const obst = []; tables.forEach(t => obst.push([t.cx - 50, t.cy - 22, 100, 46], [t.cx - 70, t.cy - 14, 28, 30], [t.cx + 42, t.cy - 14, 28, 30]));
   obst.push([BIN.x - 4, BIN.y - 4, BIN.w + 8, BIN.h + 8]);
@@ -1342,31 +1407,42 @@ function nearestFreeCell(grid, s) {
 
 // ---------------------------------------------------------------- pathfinding (A* on 16px cells)
 const DIRS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]];
+// A* on the 16px grid. Scratch buffers are shared between calls (a stamp marks which cells this search touched)
+// and the open list is a binary heap. If the target cannot be reached, the path ends at the reachable cell closest
+// to it instead of walking through walls; if the agent cannot move at all, the path is empty.
+const PF_N = GC * GR, PF = { g: new Float32Array(PF_N), from: new Int32Array(PF_N), seen: new Uint32Array(PF_N), shut: new Uint32Array(PF_N), stamp: 0, hn: new Int32Array(PF_N * 8), hf: new Float32Array(PF_N * 8) };
 function findPath(grid, sx, sy, tx, ty) {
   const s0 = cellOf(sx, sy); let s = s0; const goal = cellOf(tx, ty);
   if (grid[s]) s = nearestFreeCell(grid, s);
   if (s === goal) return [{ x: tx, y: ty }];
-  const N = GC * GR, gS = new Float32Array(N).fill(1e9), fS = new Float32Array(N).fill(1e9), from = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
+  if (++PF.stamp > 4e9) { PF.stamp = 1; PF.seen.fill(0); PF.shut.fill(0); }
+  const st = PF.stamp, gS = PF.g, from = PF.from, seen = PF.seen, shut = PF.shut, hn = PF.hn, hf = PF.hf;
   const gx = goal % GC, gy = (goal / GC) | 0;
   const hh = n => { const dx = Math.abs(n % GC - gx), dy = Math.abs(((n / GC) | 0) - gy); return Math.max(dx, dy) + .414 * Math.min(dx, dy); };
   const bl = n => grid[n] && n !== goal;
-  const open = [s]; gS[s] = 0; fS[s] = hh(s);
-  while (open.length) {
-    let bi = 0; for (let i = 1; i < open.length; i++) if (fS[open[i]] < fS[open[bi]]) bi = i;
-    const cur = open[bi]; open[bi] = open[open.length - 1]; open.pop();
-    if (cur === goal) break; if (closed[cur]) continue; closed[cur] = 1;
+  let hs = 0;
+  const push = (n, f) => { let i = hs++; while (i > 0) { const p = (i - 1) >> 1; if (hf[p] <= f) break; hn[i] = hn[p]; hf[i] = hf[p]; i = p; } hn[i] = n; hf[i] = f; };
+  const pop = () => { const top = hn[0], ln = hn[--hs], lf = hf[hs]; let i = 0; for (;;) { let c = 2 * i + 1; if (c >= hs) break; if (c + 1 < hs && hf[c + 1] < hf[c]) c++; if (hf[c] >= lf) break; hn[i] = hn[c]; hf[i] = hf[c]; i = c; } if (hs) { hn[i] = ln; hf[i] = lf; } return top; };
+  seen[s] = st; gS[s] = 0; from[s] = -1; push(s, hh(s));
+  let best = s, bestH = hh(s), found = false;
+  while (hs) {
+    const cur = pop();
+    if (cur === goal) { found = true; break; }
+    if (shut[cur] === st) continue; shut[cur] = st;
+    const h = hh(cur); if (h < bestH) { bestH = h; best = cur; }
     const cx = cur % GC, cy = (cur / GC) | 0;
     for (const [dx, dy, cost] of DIRS) {
       const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= GC || ny >= GR) continue;
       const n = ny * GC + nx; if (bl(n)) continue;
       if (dx && dy && (bl(cy * GC + nx) || bl(ny * GC + cx))) continue;
-      const ng = gS[cur] + cost; if (ng < gS[n]) { gS[n] = ng; from[n] = cur; fS[n] = ng + hh(n); open.push(n); }
+      const ng = gS[cur] + cost; if (seen[n] !== st || ng < gS[n]) { seen[n] = st; gS[n] = ng; from[n] = cur; if (hs < hn.length) push(n, ng + hh(n)); }
     }
   }
-  if (from[goal] < 0) return [{ x: tx, y: ty }];
-  const cells = []; for (let n = goal; n !== s && n >= 0; n = from[n]) cells.push(n); cells.reverse();
-  const pts = cells.map(n => ({ x: (n % GC) * CS + 8, y: ((n / GC) | 0) * CS + 8 })); pts[pts.length - 1] = { x: tx, y: ty };
-  const los = (a, b) => { const d = Math.hypot(b.x - a.x, b.y - a.y), st = Math.ceil(d / 4); for (let i = 1; i <= st; i++) { const n = cellOf(a.x + (b.x - a.x) * i / st, a.y + (b.y - a.y) * i / st); if (grid[n] && n !== goal && n !== s0 && n !== s) return false; } return true; };
+  const end = found ? goal : best;
+  if (end === s) return [];
+  const cells = []; for (let n = end; n !== s && n >= 0; n = from[n]) cells.push(n); cells.reverse();
+  const pts = cells.map(n => ({ x: (n % GC) * CS + 8, y: ((n / GC) | 0) * CS + 8 })); if (found) pts[pts.length - 1] = { x: tx, y: ty };
+  const los = (a, b) => { const d = Math.hypot(b.x - a.x, b.y - a.y), stp = Math.ceil(d / 4); for (let i = 1; i <= stp; i++) { const n = cellOf(a.x + (b.x - a.x) * i / stp, a.y + (b.y - a.y) * i / stp); if (grid[n] && n !== goal && n !== s0 && n !== s) return false; } return true; };
   const out = []; let cur = { x: sx, y: sy }, i = 0;
   while (i < pts.length) { let j = pts.length - 1; while (j > i && !los(cur, pts[j])) j--; out.push(pts[j]); cur = pts[j]; i = j + 1; }
   return out;
@@ -1518,7 +1594,8 @@ function paintRoom(room) {
   if (save.upgrades.tray) k.drawImage(CART_SPR, 54, 92);
   buildLights(room);
 }
-function lampSpots(room) {
+function lampSpots(room) { return room.lampsCache || (room.lampsCache = lampSpots0(room)); } // depends only on the room
+function lampSpots0(room) {
   const counter = room.xs.length ? [...new Set(room.xs.filter((_, i) => i % 2 === 0).concat([room.xs[room.xs.length - 1]]))] : [250, 450];
   // skip a hanging lamp sprite where it would sit on top of another table
   const tables = room.tables.map(t => [t.cx, t.cy - 82]).filter(([x, y]) => !room.tables.some(o => Math.abs(o.cx - x) < 64 && y > o.cy - 34 && y < o.cy + 26));
@@ -1644,7 +1721,7 @@ function startSession(def, heroId) {
     def, mode: def.mode, room, hero: heroId, up, t: 0, credits: 0, served: 0, lost: 0, wasted: 0, matches: 0, bestChain: 0, eventBonus: 0,
     groups: [], queue: [], selected: null, nextId: 1, spawnT: 1.5, wave: -1, lastCall: false, ended: false, emptyT: 0,
     chain: { kind: null, n: 0, pulse: 0 }, weights, mix, cap: up.tray ? 2 : 1,
-    tables: room.tables.map((t, i) => ({ i, cx: t.cx, cy: t.cy, col: t.col, big: !!t.big, cap: t.big ? 4 : 2, state: 'empty', group: null, orders: [], got: [], need: 0, served: 0, timer: 0, flash: 0, watered: false, caked: false })),
+    tables: room.tables.map((t, i) => ({ i, cx: t.cx, cy: t.cy, col: t.col, big: !!t.big, cap: t.big ? 4 : 2, state: 'empty', group: null, orders: [], got: [], need: 0, served: 0, timer: 0, flash: 0, watered: false, caked: false, bumpT: 0 })),
     stations: room.menu.map((d, i) => ({ i, dish: d, x: room.xs[i], portions: d === null ? 0 : d === 'cake' ? 6 : PT, max: d === null ? 8 : d === 'cake' ? 6 : PT, flash: 0, banquet: d === null })),
     talk: [], talkCD: 2, later: [], calls: 1 + (up.radio ? 1 : 0), callN: 1, ally: null, diff: save.settings.diff, credPop: 0, lastCr: 0, bossQ: def.boss ? def.boss.parties.map(p => Object.assign({ done: false }, p)) : [], bossDone: 0, bossFail: 0,
     songCD: 10, goose: null, gooseCD: 14, snowUsed: false, banquetOn: false, newCards: [],
@@ -1654,7 +1731,7 @@ function startSession(def, heroId) {
     banner: { a: def.mode === 'endless' ? 'ENDLESS DINNER SERVICE' : def.mode === 'challenge' ? 'CHALLENGE: ' + def.name : def.boss ? 'BOSS SHIFT: ' + def.boss.title : 'CHAPTER ' + (def.ch + 1) + ' - LEVEL ' + (def.l + 1), b: def.mode === 'endless' ? 'SERVE AS LONG AS YOU CAN. ' + STRIKES + ' LOST DINERS ENDS THE RUN' : 'EARN ' + def.goal + ' CREDITS. EXPERT: ' + def.expert, t: 0, life: 3.2 },
   };
   if (def.li === 19) S.evAt = 62;
-  parts.length = 0; floaters.length = 0;
+  parts.length = 0; floaters.length = 0; recentLines.length = 0;
   screen = 'play'; paused = false; sfx.bell(); setAmbient(true);
 }
 // ----- game feel: camera shake, rings, coins and the table-clean sparkle
@@ -1899,7 +1976,7 @@ function spawnBoss(p) {
 function assignSpots() {
   S.queue.forEach((grp, i) => {
     if (grp.spot === i) return; grp.spot = i;
-    grp.members.forEach((m, j) => { const tx = QX + (grp.size === 4 ? (j - 1.5) * 20 : grp.size === 2 ? (j ? 16 : -16) : 0); m.path = findPath(S.room.grid, m.x, m.y, tx, QY[i]); });
+    grp.members.forEach((m, j) => { const tx = QX + (grp.size === 4 ? (j - 1.5) * 20 : grp.size === 2 ? (j ? 16 : -16) : 0); m.path = findPath(S.room.grid, m.x, m.y, tx, QY[Math.min(i, QY.length - 1)]); });
   });
 }
 function groupHead(grp) { let x = 0, y = 1e9; grp.members.forEach(m => { x += m.x; y = Math.min(y, m.y); }); return { x: x / grp.members.length, y }; }
@@ -1921,7 +1998,7 @@ function seatGroup(grp, tb) {
   grp.state = 'toTable'; grp.table = tb.i; grp.spot = -1;
   Object.assign(tb, { state: 'reserved', group: grp, served: 0, need: 0, watered: false, caked: false, banquet: false });
   const SEATS = { 1: [[-1, 0]], 2: [[-1, 0], [1, 0]], 4: [[-1, -13], [-1, 13], [1, -13], [1, 13]] }, sx = tb.big ? 62 : 56;
-  grp.members.forEach((m, j) => { const [sd, sy] = SEATS[grp.size][j]; m.side = sd; m.path = findPath(S.room.grid, m.x, m.y, tb.cx + sd * sx, tb.cy + 4 + sy); });
+  grp.members.forEach((m, j) => { const [sd, sy] = (SEATS[grp.size] || SEATS[2])[j] || [j % 2 ? 1 : -1, 0]; m.side = sd; m.path = findPath(S.room.grid, m.x, m.y, tb.cx + sd * sx, tb.cy + 4 + sy); });
   grp.patience = Math.min(5, grp.patience + 1); sfx.seat();
   if (grp.sect === tb.col) {
     const b = Math.round(MATCH_BONUS * grp.size * bonusMul()); S.credits += b; S.matches++; grp.patience = Math.min(5, grp.patience + .5);
@@ -1972,6 +2049,7 @@ function chooseOrders(size) {
     let d = null;
     if (i > 0 && Math.random() < .3) d = mains[Math.floor(Math.random() * mains.length)]; // the table agrees
     if (!d) d = chooseDish(1, orders, i > 0 ? mains[i - 1] : null, isMain) || chooseDish(1, orders, null, isMain) || chooseDish(1, orders) || mains[0];
+    if (!d) d = (S.stations.find(s => s.dish && s.dish !== 'cake') || {}).dish || 'grain'; // never order nothing
     mains.push(d); orders.push(d);
   }
   const P = extraP();
@@ -2063,7 +2141,8 @@ function perform(a) {
   }
 }
 
-const courseValue = (tb, grp) => Math.round(tb.orders.reduce((a, d) => a + DISHES[d].value + Math.ceil(grp.patience) * 2, 0) * DINERS[grp.type].pay);
+// dish values for everything served, plus the patience bonus once per diner (extras and refills do not multiply it)
+const courseValue = (tb, grp) => Math.round((tb.orders.reduce((a, d) => a + DISHES[d].value, 0) + grp.size * Math.ceil(grp.patience) * 2) * DINERS[grp.type].pay);
 // pays out a finished table; A is the helper perk table when a called friend is collecting
 function collectPay(tb, A) {
   const grp = tb.group; let earned = courseValue(tb, grp) + (grp.boss ? grp.boss.bank : 0);
@@ -2165,7 +2244,7 @@ function updateSession(dt) {
   if (S.banner) { S.banner.t += dt; if (S.banner.t > S.banner.life) S.banner = null; }
   if (S.door > 0) S.door -= dt; if (S.sensor > 0) S.sensor -= dt; if (S.chain.pulse > 0) S.chain.pulse -= dt;
   S.stations.forEach(s => { if (s.flash > 0) s.flash -= dt; });
-  updateSae(S.sae, dt, S.stations.map(s => s.x));
+  updateSae(S.sae, dt, S.sx || (S.sx = S.stations.map(s => s.x)));
   const endless = S.mode === 'endless', minutes = S.t / 60;
   // events
   if (!S.ev && S.t >= S.evAt) { startEvent(S.def.event); S.evAt = Infinity; }
@@ -2175,35 +2254,36 @@ function updateSession(dt) {
   updateEvent(dt);
   const drill = S.ev && S.ev.kind === 'drill';
   // endless refills
-  if (endless || S.def.refill) { S.refillT -= dt; if (S.refillT <= 0) { S.refillT = endless ? 60 : 50; const n = endless ? 6 : 4; S.stations.forEach(s => { if (s.dish) s.portions = Math.min(s.max, s.portions + n); }); addFloat('SAE BRINGS A FRESH BATCH', 340, 150, C.amb); } }
+  if (endless || S.def.refill) { S.refillT -= dt; if (S.refillT <= 0) { S.refillT = endless ? T.endlessRefillEvery : T.refillEvery; const n = endless ? T.endlessRefillAmount : T.refillAmount; S.stations.forEach(s => { if (s.dish) s.portions = Math.min(s.max, s.portions + n); }); addFloat('SAE BRINGS A FRESH BATCH', 340, 150, C.amb); } }
   // spawning by wave
   const wi = currentWave();
   if (!endless && wi !== S.wave && wi >= 0) {
     S.wave = wi; S.spawnT = Math.min(S.spawnT, wi === 0 ? 1.5 : .3);
     if (wi > 0) { S.banner = { a: 'WAVE ' + (wi + 1) + ' - ' + S.def.waves[wi].name, b: wi === 1 ? 'THE LINE IS GROWING' : 'HERE COMES THE RUSH. KEEP THE CHAIN GOING', t: 0, life: 2.4 }; sfx.bell(); addShake(2, .25); }
   }
-  if (wi >= 0 && !drill) {
+  if (wi >= 0 && !drill && !S.lastCall) {
     S.spawnT -= dt;
     if (S.spawnT <= 0) {
       let gap, pair;
-      if (endless) { gap = Math.max(2.6, 8.5 - minutes * .85) * rand(.85, 1.15) * DIFFS[S.diff].gap; pair = Math.min(.75, .3 + minutes * .06); }
+      if (endless) { gap = Math.max(T.endlessGapMin, T.endlessGapStart - minutes * T.endlessGapPerMin) * rand(.85, 1.15) * DIFFS[S.diff].gap; pair = Math.min(T.endlessPairMax, T.endlessPairStart + minutes * T.endlessPairPerMin); }
       else { const w = S.def.waves[wi]; gap = rand(w.gap[0], w.gap[1]) * (S.def.gapMul || 1) * DIFFS[S.diff].gap; pair = S.def.pairAll || w.pair; }
       if (S.queue.length < QY.length) { spawnGroup(pair); S.spawnT = gap; } else S.spawnT = 1.5;
     }
   }
   for (const p of S.bossQ) if (!p.done && S.t >= p.at && !drill) { if (S.queue.length < QY.length) { spawnBoss(p); p.done = true; } else p.at = S.t + 1.5; }
   if (!endless && S.t >= S.def.lastCall && !S.lastCall) { S.lastCall = true; S.banner = { a: 'LAST CALL', b: 'NO NEW DINERS. FINISH UP', t: 0, life: 2.6 }; sfx.bell(); }
-  const rate = S.def.patience * (endless ? 1 + minutes * .07 : 1) * (wi === 2 && !endless ? 1.1 : 1) * allyCalm() * DIFFS[S.diff].pat;
+  const rate = S.def.patience * (endless ? 1 + minutes * T.endlessPatiencePerMin : 1) * (wi === 2 && !endless ? T.rushPatienceMul : 1) * allyCalm() * DIFFS[S.diff].pat;
   const K = S.K, aura = S.hero === 'prim';
   // groups
-  for (const grp of S.groups.slice()) {
+  for (let gi = 0; gi < S.groups.length; gi++) { // index loop: a group that finishes leaving is removed in place
+    const grp = S.groups[gi];
     let arrived = true;
     grp.members.forEach(m => { m.t += dt; if (m.path.length) { moveAgent(m, dt, 92); arrived = false; } else m.moving = false; });
     if (grp.shake > 0) grp.shake -= dt; if (grp.flashT > 0) grp.flashT -= dt;
     const pt = DINERS[grp.type].pat;
     if (grp.state === 'enter' || grp.state === 'queue') {
       if (arrived) { grp.state = 'queue'; grp.members.forEach(m => m.dir = 3); grp.talkT -= dt; if (grp.talkT <= 0) { grp.talkT = rand(6, 10); if (Math.random() < .6) sayQueue(grp); } }
-      drain(grp, dt / (10 * pt) * rate * (S.up.podium ? .75 : 1));
+      drain(grp, dt / (T.drainQueue * pt) * rate * (S.up.podium ? T.podiumMul : 1));
     } else if (grp.state === 'toTable') {
       if (arrived) {
         const tb = S.tables[grp.table];
@@ -2212,18 +2292,18 @@ function updateSession(dt) {
       }
     } else if (grp.state === 'leave') {
       grp.members.forEach(m => { if (m.x < 30 && m.x > -4) S.door = Math.max(S.door, .5); });
-      if (arrived) S.groups.splice(S.groups.indexOf(grp), 1);
+      if (arrived) { S.groups.splice(gi, 1); gi--; }
     }
   }
   // tables
   for (const tb of S.tables) {
     if (tb.flash > 0) tb.flash -= dt;
     const grp = tb.group; if (!grp) continue;
-    const pt = DINERS[grp.type].pat * (grp.size === 4 ? 1.3 : 1) * (S.up.bench ? 1.25 : 1) * (aura && Math.hypot(K.x - tb.cx, K.y - tb.cy) < 140 ? 1.65 : 1);
+    const pt = DINERS[grp.type].pat * (grp.size === 4 ? T.fourTopPatience : 1) * (S.up.bench ? T.benchMul : 1) * (aura && Math.hypot(K.x - tb.cx, K.y - tb.cy) < T.primAuraRange ? T.primAuraMul : 1);
     if (tb.state === 'reading') { tb.timer -= dt; if (tb.timer <= 0) { tb.orders = chooseOrders(grp.size); tb.got = tb.orders.map(() => false); tb.banquet = S.banquetOn && S.stations.some(s => s.banquet && tb.orders.includes(s.dish)); tb.need = tb.orders.length; tb.served = 0; tb.state = 'ordering'; sfx.order(); if (Math.random() < .3) sayTable(tb, pickLine(TALK.order).replace('{dish}', DISHES[pick(tb.orders)].short)); } }
-    else if (tb.state === 'ordering') drain(grp, dt / (8 * pt) * rate);
+    else if (tb.state === 'ordering') drain(grp, dt / (T.drainOrdering * pt) * rate);
     else if (tb.state === 'eating') { tb.timer -= dt; if (tb.chatT > 0 && (tb.chatT -= dt) <= 0 && Math.random() < .8) { if (grp.size >= 2 && Math.random() < .55) { const d = pick(TALK.duo); if (sayTable(tb, d[0], { force: true, replace: true })) { if (d[1]) S.later.push({ at: S.t + 2.7, tb, grp, txt: d[1] }); } } else sayTable(tb, chatterFor(grp)); } if (tb.timer <= 0) finishEating(tb); }
-    else if (tb.state === 'done') drain(grp, dt / (10 * pt) * rate);
+    else if (tb.state === 'done') drain(grp, dt / (T.drainDone * pt) * rate);
   }
   // player
   K.t += dt;
@@ -2236,12 +2316,17 @@ function updateSession(dt) {
   if (S.lastCall && !S.groups.length && !S.ev) S.emptyT += dt; else S.emptyT = 0;
   if (S.t >= S.def.len || S.emptyT > 1.5) endSession();
 }
+// Who is still in the hall when the shift ends:
+//  - eating or finished: counted as served (no payout, the shift is over)
+//  - seated (walking to a table, reading or ordering): neither served nor lost; the player did their part
+//  - never seated: lost only if they had been kept waiting (patience under 2 hearts); fresh arrivals do not count against you
 function endSession() {
   if (S.ended) return; S.ended = true;
   S.groups.forEach(gp => {
     if (gp.state === 'leave') return;
     const tb = gp.table >= 0 ? S.tables[gp.table] : null;
-    if (tb && (tb.state === 'eating' || tb.state === 'done')) S.served += gp.size; else if (S.mode !== 'endless') S.lost += gp.size;
+    if (tb && (tb.state === 'eating' || tb.state === 'done')) S.served += gp.size;
+    else if (!tb && S.mode !== 'endless' && gp.patience < 2) S.lost += gp.size;
   });
   const st = save.stats;
   st.shiftsPlayed++; st.customersServed += S.served; st.customersLost += S.lost; st.totalCredits += S.credits; st.bestChainEver = Math.max(st.bestChainEver, S.bestChain);
@@ -2286,7 +2371,7 @@ function endSession() {
 // ---------------------------------------------------------------- cookbook + secret hero powers
 function markCook(id, tb) { if (!id || save.cookbook[id]) return; save.cookbook[id] = true; S.newCards.push(id); addFloat('NEW COOKBOOK CARD: ' + DISHES[id].short, tb.cx, tb.cy - 84, C.ambL); }
 function startEating(tb, msg) {
-  tb.state = 'eating'; tb.timer = Math.max(...tb.orders.map(d => DISHES[d].eat)) * rand(.9, 1.15); addFloat(msg, tb.cx, tb.cy - 56, C.purL); ripple(tb.cx, tb.cy + 2, C.purL, 48, .35); addShake(.9, .1); reactBite(tb);
+  tb.state = 'eating'; tb.timer = Math.max(...tb.orders.map(d => DISHES[d].eat)) * Math.min(T.eatMaxMul, 1 + T.eatPerExtraDish * (tb.orders.length - 1)) * rand(.9, 1.15); addFloat(msg, tb.cx, tb.cy - 56, C.purL); ripple(tb.cx, tb.cy + 2, C.purL, 48, .35); addShake(.9, .1); reactBite(tb);
 }
 function serveOne(tb, dish, viaGoose) {
   const grp = tb.group, i = seatFor(tb, dish); if (i < 0) return;
@@ -2299,9 +2384,9 @@ function updateHeroPowers(dt) {
   if (S.hero === 'lucy') {
     S.songCD -= dt;
     if (S.songCD <= 0) {
-      const cands = S.groups.filter(g => g.state !== 'leave' && g.state !== 'toTable' && g.patience < 2.5).sort((a, b) => a.patience - b.patience);
+      const cands = S.groups.filter(g => (g.state === 'queue' || g.state === 'seated') && g.patience < 2.5).sort((a, b) => a.patience - b.patience); // diners still walking in are skipped
       if (cands.length) {
-        const g0 = cands[0], h = groupHead(g0); g0.patience = 5; S.songCD = 28; sfx.song();
+        const g0 = cands[0], h = groupHead(g0); g0.patience = Math.min(5, g0.patience + T.lucySongHearts); S.songCD = 28; sfx.song();
         addFloat('LUCY GRAY SINGS', h.x, h.y - 70, C.purL);
         for (let i = 0; i < 6; i++) parts.push({ kind: 'note', x: K.x + rand(-6, 6), y: K.y - 40, vx: (h.x - K.x) / 1.2 + rand(-10, 10), vy: (h.y - 40 - K.y) / 1.2 + rand(-10, 10), t: -i * .12, life: 1.2 });
       } else S.songCD = 2;
@@ -2319,7 +2404,7 @@ function updateHeroPowers(dt) {
         S.gooseCD = rand(18, 24);
         const has = d => S.stations.some(s => s.dish === d && s.portions > 0);
         const tb = S.tables.find(t => t.state === 'ordering' && t.need > 0 && remaining(t).some(has));
-        if (tb) { const d = remaining(tb).find(has), st = S.stations.find(s => s.dish === d && s.portions > 0); st.portions--; S.goose = { x: st.x, y: 166, dir: 0, t: 0, dish: d, ti: tb.i, leaving: false, path: findPath(S.room.grid, st.x, 166, tb.cx, tb.cy + 38) }; sfx.honk(); }
+        if (tb) { const d = remaining(tb).find(has), st = S.stations.find(s => s.dish === d && s.portions > 0); st.portions--; S.goose = { x: st.x, y: 166, dir: 0, t: 0, dish: d, ti: tb.i, leaving: false, path: (p => findPath(S.room.grid, st.x, 166, p.x, p.y))(standPoint({ type: 'table', i: tb.i })) }; sfx.honk(); }
       }
     } else {
       gs.t += dt; moveAgent(gs, dt, 110);
@@ -2329,7 +2414,7 @@ function updateHeroPowers(dt) {
           if (tb.state === 'ordering' && seatFor(tb, gs.dish) >= 0) { serveOne(tb, gs.dish, true); chainAction('serve', tb.cx, tb.cy - 56); sfx.honk(); }
           else { // target already served or gone: find another table that wants this dish, else hand the portion back
             const alt = S.tables.find(t => t.state === 'ordering' && seatFor(t, gs.dish) >= 0);
-            if (alt && !gs.redirected) { gs.redirected = true; gs.ti = alt.i; gs.path = findPath(S.room.grid, gs.x, gs.y, alt.cx, alt.cy + (alt.big ? 46 : 38)); return; }
+            if (alt && !gs.redirected) { gs.redirected = true; gs.ti = alt.i; const sp = standPoint({ type: 'table', i: alt.i }); gs.path = findPath(S.room.grid, gs.x, gs.y, sp.x, sp.y); return; }
             const st = S.stations.find(s2 => s2.dish === gs.dish); if (st) st.portions = Math.min(st.max, st.portions + 1);
           }
           gs.dish = null; gs.leaving = true; gs.path = findPath(S.room.grid, gs.x, gs.y, 24, DOOR_Y); gs.path.push({ x: -24, y: DOOR_Y });
@@ -2457,6 +2542,7 @@ function heroUnlocked(h, li) {
 }
 function showToast(s) { toasts.push({ s, t: 0 }); }
 if (pendingUnlocks.length) setTimeout(() => announceSecrets(pendingUnlocks), 400);
+if (saveNotice) setTimeout(() => showToast(saveNotice), 200);
 function setGfx(v) { GFX = v; save.settings.gfx = v; writeSave(save); } // applied live by layout(); never restarts a shift
 
 // ---------------------------------------------------------------- export/import modal
@@ -2484,9 +2570,11 @@ mOk.onclick = () => {
     const fallback = () => { mArea.focus(); mArea.select(); try { document.execCommand('copy') ? done() : (mMsg.textContent = 'Select the text and copy it manually.'); } catch (e) { mMsg.textContent = 'Select the text and copy it manually.'; } };
     if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(mArea.value).then(done, fallback); else fallback();
   } else if (modalMode === 'import') {
+    if (mArea.value.length > 100000) { mMsg.textContent = 'That is far too long to be a save code. Check what you pasted.'; sfx.error(); return; }
     try {
       const s = normalizeSave(JSON.parse(mArea.value.trim()));
       save = s; checkSecrets(save); writeSave(save); muted = save.settings.muted; selHero = save.settings.hero; GFX = save.settings.gfx; paintedRoom = null;
+      if (S) setAmbient(false); S = null; paused = false; screen = 'title'; boardHighlight = -1; for (const k in scrolls) scrolls[k] = { y: 0, max: 0 }; layoutKey = ''; // nothing from the old save survives
       mMsg.textContent = 'SAVE LOADED: ' + Math.min(NLEV, save.career.unlocked) + ' LEVELS CLEARED, ' + totalStars() + ' STARS.' + (s.migratedFrom ? ' (CONVERTED FROM MESS HALL RUSH)' : '');
       sfx.collect(); setTimeout(closeModal, 1100);
     } catch (e) { mMsg.textContent = e instanceof SyntaxError ? 'That code is not valid JSON. Check that you pasted all of it.' : e.message; sfx.error(); }
@@ -2496,24 +2584,36 @@ mOk.onclick = () => {
 // ---------------------------------------------------------------- responsive layout
 // UI units: 1 unit = view.uis CSS px (never below 1.5, so the 5x7 font stays readable). The playfield is fitted into the space the HUD leaves.
 const view = { cssW: 640, cssH: 480, dpr: 1, uis: 1.5, UIW: 427, UIH: 320, wx: 0, wy: 0, ws: 1, topH: 26, botH: 18 };
+// iOS notch / home indicator: the page reads the safe-area insets from a hidden probe element
+const SAFE = (() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)'; document.body.appendChild(d); return d; })();
+let insetOverride = null, layoutKey = '';
+function safeInsets() {
+  if (insetOverride) return insetOverride;
+  const cs = getComputedStyle(SAFE), f = v => parseFloat(v) || 0;
+  return { t: f(cs.paddingTop), r: f(cs.paddingRight), b: f(cs.paddingBottom), l: f(cs.paddingLeft) };
+}
+// layout runs every frame but only recomputes when its inputs change (window size, pixel ratio, insets, graphics tier, HUD contents)
 function layout() {
-  const cssW = Math.max(1, document.documentElement.clientWidth || innerWidth), cssH = Math.max(1, document.documentElement.clientHeight || innerHeight);
-  const dpr = GFX === 'low' ? 1 : Math.min(3, window.devicePixelRatio || 1);
-  const bw = Math.round(cssW * dpr), bh = Math.round(cssH * dpr);
+  const fullW = Math.max(1, document.documentElement.clientWidth || innerWidth), fullH = Math.max(1, document.documentElement.clientHeight || innerHeight), ins = safeInsets();
+  const key = fullW + '|' + fullH + '|' + (window.devicePixelRatio || 1) + '|' + GFX + '|' + ins.t + ',' + ins.r + ',' + ins.b + ',' + ins.l + '|' + (S && canCall() ? 1 : 0);
+  if (key === layoutKey && cv.width) return; layoutKey = key;
+  const cssW = Math.max(1, fullW - ins.l - ins.r), cssH = Math.max(1, fullH - ins.t - ins.b);
+  const dpr = GFX === 'low' ? 1 : Math.min(GFX === 'high' ? 3 : 2, window.devicePixelRatio || 1);
+  const bw = Math.round(fullW * dpr), bh = Math.round(fullH * dpr);
   if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
-  cv.style.width = cssW + 'px'; cv.style.height = cssH + 'px';
+  cv.style.width = fullW + 'px'; cv.style.height = fullH + 'px';
   const gs = GFX === 'high' ? 2 : 1;
   if (world.width !== W * gs) { world.width = W * gs; world.height = H * gs; }
   GS = gs;
-  Object.assign(view, { cssW, cssH, dpr });
+  Object.assign(view, { cssW, cssH, dpr, ox: ins.l, oy: ins.t, fullW, fullH });
   const fit = Math.min(cssW / 640, cssH / 480);
   view.uis = Math.max(1.5, Math.floor(fit * 4) / 4);
   view.UIW = cssW / view.uis; view.UIH = cssH / view.uis;
-  view.topH = hudRows().length * 26 + 2; view.botH = view.UIH < 200 || view.UIW < 300 ? 0 : 18;
+  view.rows = hudRows(); view.topH = view.rows.length * 26 + 2; view.botH = view.UIH < 200 || view.UIW < 300 ? 0 : 18;
   const top = view.topH * view.uis, aw = cssW, ah = Math.max(40, cssH - (view.topH + view.botH) * view.uis);
-  view.ws = Math.min(aw / W, ah / H); view.wx = (aw - W * view.ws) / 2; view.wy = top + (ah - H * view.ws) / 2;
+  view.ws = Math.min(aw / W, ah / H); view.wx = ins.l + (aw - W * view.ws) / 2; view.wy = ins.t + top + (ah - H * view.ws) / 2;
 }
-const toUI = (cx, cy) => ({ x: cx / view.uis, y: cy / view.uis });
+const toUI = (cx, cy) => ({ x: (cx - (view.ox || 0)) / view.uis, y: (cy - (view.oy || 0)) / view.uis });
 const toWorld = (cx, cy) => ({ x: (cx - view.wx) / view.ws, y: (cy - view.wy) / view.ws });
 const inWorld = (cx, cy) => cx >= view.wx && cy >= view.wy && cx < view.wx + W * view.ws && cy < view.wy + H * view.ws;
 
@@ -2560,6 +2660,7 @@ cv.addEventListener('pointerdown', e => {
   e.preventDefault(); if (!modal.hidden) return; initAudio();
   const r = cv.getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top;
   if (!isPage()) { // gameplay: act immediately on press
+    if (!e.isPrimary || e.button !== 0) return; // no second-finger or right-button taps
     const b = hitButton(toUI(cx, cy));
     if (b) { if (!b.disabled) b.on(); else sfx.error(); return; }
     if (inWorld(cx, cy)) { const w = toWorld(cx, cy); const hit = hoverTarget(w.x, w.y); playTap(w.x, w.y); ripple(w.x, w.y, hit ? C.purL : C.dim, hit ? 26 : 16, hit ? .3 : .22, .6, 2); }
@@ -2607,7 +2708,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && scr
 // ---------------------------------------------------------------- UI widgets (drawn in UI units)
 function button(x, y, w, h, label, on, opt = {}) {
   if (y + h < 0 || y > view.UIH) return null;
-  const b = { x, y, w, h, on: () => { sfx.tap(); on(); }, disabled: !!opt.disabled }; buttons.push(b);
+  const pw = Math.max(0, ((opt.hitW || 0) - w) / 2), ph = Math.max(0, ((opt.hitH || 0) - h) / 2); // larger tap area, same drawing
+  const b = { x: x - pw, y: y - ph, w: w + 2 * pw, h: h + 2 * ph, on: () => { sfx.tap(); on(); }, disabled: !!opt.disabled }; buttons.push(b);
   const hov = hover && hover.ui.x >= x && hover.ui.x < x + w && hover.ui.y >= y && hover.ui.y < y + h && !b.disabled;
   const base = b.disabled ? '#332f3f' : opt.primary ? (hov ? C.purL : C.pur) : opt.amber ? (hov ? C.ambL : C.amb) : opt.sel ? (hov ? C.ambL : C.ambD) : (hov ? '#6b6480' : '#544e66');
   { // bevelled keycap: clipped outline corners, two-tone face, side bevels, dark lip and a hard shadow (same rectangle as before)
@@ -2632,20 +2734,29 @@ function drawSpeaker(x, y) {
   if (muted) { for (let i = 0; i < 6; i++) { R(g, x + 10 + i, y + 4 + i, 1, 1, C.purL); R(g, x + 15 - i, y + 4 + i, 1, 1, C.purL); } }
   else { R(g, x + 10, y + 4, 1, 6, C.dim); R(g, x + 13, y + 2, 1, 10, C.dim); }
 }
-function muteButton(x, y) { button(x, y, 26, 22, '', () => setMuted(!muted)); drawSpeaker(x + 5, y + 4); }
+function muteButton(x, y) { button(x, y, 26, 22, '', () => setMuted(!muted), { hitW: 30, hitH: 30 }); drawSpeaker(x + 5, y + 4); }
 function starsRow(x, y, n, small) { for (let i = 0; i < 3; i++) g.drawImage(small ? (i < n ? STAR_SM : STAR_SME) : (i < n ? STAR_SPR : STAR_E), x + i * (small ? 15 : 32), y); }
 function portrait(id, x, y, scale = 2, mood = 'n', hidden) {
   const s = charSprite(heroLook(id), 'D', 'idle', 0, mood), img = hidden ? silhouette(s, '#0d0c0e') : s;
   g.drawImage(img, 0, 0, 32, 47, x, y, 32 * scale, 47 * scale);
 }
+// menu backdrop: the tiled floor and the stepped vignette are painted once per window size and reused every frame
+let BDC = null;
 function backdrop() {
-  const o = Math.floor(clock * 4) % 32;
-  R(g, 0, 0, view.UIW, view.UIH, '#1a1722');
-  for (let y = o - 32; y < view.UIH; y += 32) for (let x = o - 32; x < view.UIW; x += 32) {
-    if (((x - o + y - o) / 32) & 1) R(g, x, y, 32, 32, '#1f1b29');
-    R(g, x, y, 32, 1, '#262231'); R(g, x, y, 1, 32, '#262231'); R(g, x + 1, y + 1, 2, 2, '#352f45');
+  const W2 = Math.ceil(view.UIW) + 32, H2 = Math.ceil(view.UIH) + 32, key = W2 + 'x' + H2;
+  if (!BDC || BDC.key !== key) {
+    const tile = mk(W2, H2), tc = tile.getContext('2d'), vig = mk(W2 - 32, H2 - 32), vc = vig.getContext('2d');
+    R(tc, 0, 0, W2, H2, '#1a1722');
+    for (let y = 0; y < H2; y += 32) for (let x = 0; x < W2; x += 32) {
+      if (((x + y) / 32) & 1) R(tc, x, y, 32, 32, '#1f1b29');
+      R(tc, x, y, 32, 1, '#262231'); R(tc, x, y, 1, 32, '#262231'); R(tc, x + 1, y + 1, 2, 2, '#352f45');
+    }
+    const vw = W2 - 32, vh = H2 - 32;
+    for (let t = 36; t > 0; t -= 12) { vc.fillStyle = 'rgba(6,3,14,.16)'; vc.fillRect(0, 0, vw, t); vc.fillRect(0, vh - t, vw, t); vc.fillRect(0, t, t, vh - 2 * t); vc.fillRect(vw - t, t, t, vh - 2 * t); }
+    BDC = { key, tile, vig };
   }
-  for (let t = 36; t > 0; t -= 12) { g.fillStyle = 'rgba(6,3,14,.16)'; g.fillRect(0, 0, view.UIW, t); g.fillRect(0, view.UIH - t, view.UIW, t); g.fillRect(0, t, t, view.UIH - 2 * t); g.fillRect(view.UIW - t, t, t, view.UIH - 2 * t); }
+  const o = Math.floor(clock * 4) % 32;
+  g.drawImage(BDC.tile, o - 32, o - 32); g.drawImage(BDC.vig, 0, 0);
 }
 
 // ---------------------------------------------------------------- page builder: reflowing, scrollable menus
@@ -2669,9 +2780,10 @@ const pVis = (y, h) => y + h > 0 && y < view.UIH;
 function pHeading(t, col = C.off, zMax = 3, sh = C.out) { let z = zMax; while (z > 1 && textW(t, z) > PG.w) z--; wrap(t, PG.w, z).forEach(l => { if (pVis(PG.y, 7 * z)) text(g, l, PG.x + PG.w / 2, PG.y, col, z, 'c', sh); PG.y += 7 * z + 4; }); PG.y += 2; }
 function pText(t, col = C.dim, align) { wrap(t, PG.w).forEach(l => { if (pVis(PG.y, 8)) text(g, l, align === 'c' ? PG.x + PG.w / 2 : PG.x, PG.y, col, 1, align); PG.y += 11; }); PG.y += 3; }
 function pSpace(h) { PG.y += h; }
+const TOUCH = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
 function pButtons(list, h = 26, minW = 96) {
   const gap = 8, per = Math.max(1, Math.min(list.length, Math.floor((PG.w + gap) / (minW + gap))));
-  for (let i = 0; i < list.length; i += per) { const row = list.slice(i, i + per), bw = (PG.w - gap * (row.length - 1)) / row.length; row.forEach((b, j) => button(PG.x + j * (bw + gap), PG.y, bw, h, b.label, b.on, b)); PG.y += h + gap; }
+  for (let i = 0; i < list.length; i += per) { const row = list.slice(i, i + per), bw = (PG.w - gap * (row.length - 1)) / row.length; row.forEach((b, j) => button(PG.x + j * (bw + gap), PG.y, bw, h, b.label, b.on, TOUCH && h < 30 ? Object.assign({}, b, { hitH: 30 }) : b)); PG.y += h + gap; }
 }
 function pGrid(items, cw, ch, draw, gap = 8) {
   const cols = Math.max(1, Math.floor((PG.w + gap) / (cw + gap))), w = (PG.w - gap * (cols - 1)) / cols;
@@ -2958,7 +3070,7 @@ function hudRows() {
   return rows;
 }
 function drawHUD() {
-  const rows = hudRows(), endless = S.mode === 'endless';
+  const rows = view.rows || hudRows(), endless = S.mode === 'endless';
   { const tH = view.topH; R(g, 0, 0, view.UIW, tH, '#2b2737'); R(g, 0, 0, view.UIW, 1, '#48425a'); rows.forEach((_, ri) => R(g, 0, 14 + ri * 26, view.UIW, 12, '#231f2e'));
     R(g, 0, tH - 3, view.UIW, 1, '#8f88a6'); R(g, 0, tH - 2, view.UIW, 2, C.out); R(g, 0, tH, view.UIW, 2, 'rgba(0,0,0,.35)'); }
   rows.forEach((row, ri) => {
@@ -3039,7 +3151,7 @@ function hudItem(k, x, y, w, endless) {
     const A = S.ally, can = S.calls > 0 && !A;
     if (A) { R(g, x, y + 1, w, 22, C.out); R(g, x + 2, y + 3, w - 4, 18, '#332f3f'); R(g, x + 2, y + 3, Math.round((w - 4) * clamp(A.left / A.total, 0, 1)), 18, C.purD); text(g, Math.ceil(A.left) + 'S', x + w / 2, y + 9, C.off, 1, 'c'); }
     else button(x, y + 1, w, 22, can ? (w > 44 ? 'CALL ' + S.calls : 'CALL') : 'NONE', openCall, { disabled: !can, amber: can, z: 1 });
-  } else if (k === 'pause') { button(x, y, 26, 22, '', () => { paused = true; setAmbient(false); }); R(g, x + 8, y + 6, 4, 10, C.off); R(g, x + 15, y + 6, 4, 10, C.off); }
+  } else if (k === 'pause') { button(x, y, 26, 22, '', () => { paused = true; setAmbient(false); }, { hitW: 30, hitH: 30 }); R(g, x + 8, y + 6, 4, 10, C.off); R(g, x + 15, y + 6, 4, 10, C.off); }
   else if (k === 'mute') muteButton(x, y);
 }
 function fmtClock(base, t, len) { const m = base + Math.min(30, Math.floor(t / len * 30)); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
@@ -3483,7 +3595,7 @@ function renderPausePage() {
   pButtons([{ label: 'QUIT (NO SAVE)', on: () => { paused = false; screen = S.mode === 'endless' ? 'endless' : S.mode === 'challenge' ? 'challenges' : 'board'; S = null; setAmbient(false); }, z: 1 }], 24);
   pageEnd();
 }
-function uiBegin() { g = ctx; ctx.setTransform(view.uis * view.dpr, 0, 0, view.uis * view.dpr, 0, 0); ctx.imageSmoothingEnabled = false; }
+function uiBegin() { g = ctx; ctx.setTransform(view.uis * view.dpr, 0, 0, view.uis * view.dpr, (view.ox || 0) * view.dpr, (view.oy || 0) * view.dpr); ctx.imageSmoothingEnabled = false; }
 function renderPlay(frozen) {
   ensureRoom(S.room);
   renderWorld(frozen);
@@ -3510,7 +3622,7 @@ function update(dt) {
     else { k.x += Math.sign(d) * Math.min(Math.abs(d), 70 * dt); k.dir = d < 0 ? 2 : 3; k.moving = true; }
   } else if (screen === 'play') { emitSteam(dt, S.stations); updateSession(dt); }
   else if (screen === 'results' && S) {
-    S.resT += dt; emitSteam(dt, S.stations); updateSae(S.sae, dt, S.stations.map(s => s.x));
+    S.resT += dt; emitSteam(dt, S.stations); updateSae(S.sae, dt, S.sx || (S.sx = S.stations.map(s => s.x)));
     const r = S.result;
     if (S.mode !== 'endless') {
       for (let i = S.starSfx; i < r.stars; i++) if (S.resT > 1.4 + i * .35) { sfx.star(i); S.starSfx = i + 1; }
@@ -3518,10 +3630,11 @@ function update(dt) {
     }
   }
 }
+let BGG = null;
 function render() {
   layout();
   buttons = []; curPage = null; PG = null;
-  ctx.setTransform(1, 0, 0, 1, 0, 0); const bgG = ctx.createLinearGradient(0, 0, 0, cv.height); bgG.addColorStop(0, '#1d1829'); bgG.addColorStop(1, '#0d0b14'); ctx.fillStyle = bgG; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); if (!BGG || BGG.h !== cv.height) { BGG = { h: cv.height, g: ctx.createLinearGradient(0, 0, 0, cv.height) }; BGG.g.addColorStop(0, '#1d1829'); BGG.g.addColorStop(1, '#0d0b14'); } ctx.fillStyle = BGG.g; ctx.fillRect(0, 0, cv.width, cv.height);
   if (screen === 'title') renderTitle();
   else if (screen === 'howto') renderHow();
   else if (screen === 'board') renderBoard();
@@ -3553,13 +3666,14 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // hook used by automated tests
-window.PP = {
+if (DEV) window.PP = {
   get screen() { return screen; }, set screen(v) { screen = v; }, get S() { return S; }, get save() { return save; }, get buttons() { return buttons; }, get view() { return view; }, get gfx() { return GFX; },
   tapWorld: (x, y) => { if (screen === 'play' && !paused) playTap(x, y); }, tapUI: (x, y) => { const b = hitButton({ x, y }); if (b && !b.disabled) { b.on(); return true; } return false; },
   get music() { return MUS; }, musicStep, MX, INST, levelDef, startSession, endlessDef, challengeDef, chooseOrders, LIGHT, openCall, callAlly, CHALLENGES, BOSSES, ALLY, NLEV, get ally() { return S && S.ally; }, openLevel, setGfx, checkSecrets, scrolls, heroUnlocked, endSession: () => endSession(), startEvent: k => startEvent(k), get toasts() { return toasts; }, get PG() { return PG; }, get selHero() { return selHero; }, get paused() { return paused; },
+  setInsets: v => { insetOverride = v; layoutKey = ''; }, get TXC() { return TXC; },
   setSave: s => { save = normalizeSave(s); checkSecrets(save); writeSave(save); paintedRoom = null; },
 };
-window.MJD = window.PP;
+if (DEV) window.MJD = window.PP;
 </script>
 </body>
 </html>
