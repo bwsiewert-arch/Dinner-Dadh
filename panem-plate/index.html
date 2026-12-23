@@ -1666,6 +1666,7 @@ function ensureHiLights() {
   b.globalCompositeOperation = 'lighter'; b.globalAlpha = .25; b.drawImage(glowmap, 0, 0, W * 2, H * 2); b.globalAlpha = 1; b.globalCompositeOperation = 'source-over';
 }
 function applyLighting(alarm) {
+  if (FX.active()) return; // GPU shader handles lightmap multiply, volumetric rays, halos, glow, and drill pulse in one pass
   const hi = GFX === 'high' && GS === 2, flick = .88 + Math.sin(clock * 7.3) * .04 + Math.sin(clock * 2.1) * .04;
   if (hi) {
     ensureHiLights(); g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = false;
@@ -1733,7 +1734,7 @@ function startSession(def, heroId) {
   const PT = def.portions || PORTIONS;
   S = {
     def, mode: def.mode, room, hero: heroId, up, t: 0, credits: 0, served: 0, lost: 0, wasted: 0, matches: 0, bestChain: 0, eventBonus: 0,
-    groups: [], queue: [], selected: null, nextId: 1, spawnT: 1.5, wave: -1, lastCall: false, ended: false, emptyT: 0,
+    groups: [], queue: [], selected: null, nextId: 1, spawnT: 0.6, wave: -1, lastCall: false, ended: false, emptyT: 0,
     chain: { kind: null, n: 0, pulse: 0 }, weights, mix, cap: up.tray ? 2 : 1,
     tables: room.tables.map((t, i) => ({ i, cx: t.cx, cy: t.cy, col: t.col, big: !!t.big, cap: t.big ? 4 : 2, state: 'empty', group: null, orders: [], got: [], need: 0, served: 0, timer: 0, flash: 0, watered: false, caked: false, bumpT: 0 })),
     stations: room.menu.map((d, i) => ({ i, dish: d, x: room.xs[i], portions: d === null ? 0 : d === 'cake' ? 6 : PT, max: d === null ? 8 : d === 'cake' ? 6 : PT, flash: 0, banquet: d === null })),
@@ -1774,7 +1775,7 @@ function cleanFx(tb) {
   parts.push({ kind: 'check', x: tb.cx, y: tb.cy - 40, vx: 0, vy: -26, t: 0, life: .9 });
   sparkle(tb.cx, tb.cy - 6, 12, cols); addFloat('SPOTLESS!', tb.cx, tb.cy - 62, '#bff3ea'); addShake(1.6, .14); sfx.match();
 }
-const heroSpeed = () => 170 * (S.up.shoes ? 1.2 : 1) * (S.hero === 'haymitch' ? .8 : S.hero === 'younghaymitch' ? 1.3 : 1);
+const heroSpeed = () => 195 * (S.up.shoes ? 1.2 : 1) * (S.hero === 'haymitch' ? .8 : S.hero === 'younghaymitch' ? 1.3 : 1);
 const bonusMul = () => S.hero === 'finnick' ? 1.5 : 1;
 function addFloat(txt, x, y, col = C.off) { floaters.push({ txt, x, y, col, t: 0, life: 1.3 }); }
 function sparkle(x, y, n = 8, cols = [C.ambL, C.off, C.purL]) {
@@ -2124,13 +2125,13 @@ function perform(a) {
     if (!st.dish) { addFloat('CART CLOSED', K.x, K.y - 60, C.dim); sfx.error(); return; }
     if (full) { addFloat(S.cap === 1 ? 'HANDS FULL - BUY A TRAY SLOT' : 'HANDS FULL', K.x, K.y - 60, C.dim); sfx.error(); return; }
     if (st.portions <= 0) { addFloat('ALL OUT', K.x, K.y - 60, C.dim); sfx.error(); return; }
-    st.portions--; st.flash = .4; K.hands.push(st.dish); setBusy(K, DISHES[st.dish].prep * (S.hero === 'gale' ? .45 : 1));
+    st.portions--; st.flash = .4; K.hands.push(st.dish); setBusy(K, DISHES[st.dish].prep * .75 * (S.hero === 'gale' ? .45 : 1));
     S.sae.tx = st.x + 30; S.sae.ladle = .6; S.sensor = .7;
     addFloat(DISHES[st.dish].short, K.x, K.y - 60, C.off); sfx.pickup();
   } else if (a.type === 'drink') {
     K.dir = 2;
     if (full) { addFloat('HANDS FULL', K.x, K.y - 60, C.dim); sfx.error(); return; }
-    K.hands.push('water'); setBusy(K, .3); addFloat('WATER', K.x, K.y - 60, C.sky); sfx.water();
+    K.hands.push('water'); setBusy(K, .15); addFloat('WATER', K.x, K.y - 60, C.sky); sfx.water();
   } else if (a.type === 'table') {
     const tb = S.tables[a.i], grp = tb.group; K.dir = 1; tb.flash = .25;
     const live = grp && ['reading', 'ordering', 'eating', 'done'].includes(tb.state);
@@ -2141,7 +2142,7 @@ function perform(a) {
         markCook(K.hands[k], tb); K.hands.splice(k, 1); tb.got[i] = true; tb.need--; tb.served++; n++;
         sparkle(trayAt(tb, i).x, tb.cy - 8, 7);
       }
-      grp.patience = Math.min(5, grp.patience + .75 * n); setBusy(K, .3); sfx.serve();
+      grp.patience = Math.min(5, grp.patience + .75 * n); setBusy(K, .15); sfx.serve();
       if (tb.need === 0) startEating(tb, 'SERVED');
       else { const rem = remaining(tb); addFloat(rem.length === 1 ? '1 MORE ' + DISHES[rem[0]].short : rem.length + ' MORE NEEDED', tb.cx, tb.cy - 56, C.off); }
       chainAction('serve', tb.cx, tb.cy - 56);
@@ -2152,10 +2153,10 @@ function perform(a) {
       K.hands.splice(K.hands.indexOf('water'), 1); tb.watered = true; grp.patience = Math.min(5, grp.patience + 1.5);
       addFloat('WATER +1.5 HEARTS', tb.cx, tb.cy - 56, C.sky); sayTable(tb, pickLine(TALK.water), { force: true }); sfx.water(); sparkle(tb.cx, tb.cy - 8, 6, [C.sky, C.off]); chainAction('serve', tb.cx, tb.cy - 56);
     } else if (tb.state === 'done') {
-      collectPay(tb, null); setBusy(K, .3);
+      collectPay(tb, null); setBusy(K, .15);
       chainAction('collect', tb.cx, tb.cy - 56);
     } else if (tb.state === 'tray') {
-      tb.state = 'empty'; setBusy(K, .25); sfx.clear(); cleanFx(tb); chainAction('collect', tb.cx, tb.cy - 56);
+      tb.state = 'empty'; setBusy(K, .12); sfx.clear(); cleanFx(tb); chainAction('collect', tb.cx, tb.cy - 56);
     } else if (tb.state === 'ordering') {
       addFloat(K.hands.length ? 'WRONG RATION' : 'NEEDS ' + remaining(tb).map(d => DISHES[d].short).join(' + '), tb.cx, tb.cy - 56, C.dim); sfx.error();
     } else if (tb.state === 'eating') {
@@ -2165,7 +2166,7 @@ function perform(a) {
     K.dir = 3;
     if (!K.hands.length) { addFloat('NOTHING TO WASTE', K.x, K.y - 60, C.dim); return; }
     const food = K.hands.filter(h => h !== 'water'), cost = food.length * WASTE_COST;
-    S.credits -= cost; S.wasted += food.length; K.hands = []; setBusy(K, .35); if (food.length) breakChain();
+    S.credits -= cost; S.wasted += food.length; K.hands = []; setBusy(K, .18); if (food.length) breakChain();
     addFloat(cost ? '-' + cost + ' WASTE' : 'POURED OUT', K.x, K.y - 60, C.purL); sfx.waste(); if (cost) addShake(2, .15);
   }
 }
@@ -2307,7 +2308,7 @@ function updateSession(dt) {
   for (let gi = 0; gi < S.groups.length; gi++) { // index loop: a group that finishes leaving is removed in place
     const grp = S.groups[gi];
     let arrived = true;
-    grp.members.forEach(m => { m.t += dt; if (m.path.length) { moveAgent(m, dt, 92); arrived = false; } else m.moving = false; });
+    grp.members.forEach(m => { m.t += dt; if (m.path.length) { moveAgent(m, dt, 112); arrived = false; } else m.moving = false; });
     if (grp.shake > 0) grp.shake -= dt; if (grp.flashT > 0) grp.flashT -= dt;
     const pt = DINERS[grp.type].pat;
     if (grp.state === 'enter' || grp.state === 'queue') {
@@ -2317,7 +2318,7 @@ function updateSession(dt) {
       if (arrived) {
         const tb = S.tables[grp.table];
         grp.state = 'seated'; grp.members.forEach(m => { m.seated = true; m.dir = m.side < 0 ? 3 : 2; });
-        tb.state = 'reading'; tb.timer = rand(1.6, 2.4);
+        tb.state = 'reading'; tb.timer = rand(1.1, 1.65);
       }
     } else if (grp.state === 'leave') {
       grp.members.forEach(m => { if (m.x < 30 && m.x > -4) S.door = Math.max(S.door, .5); });
@@ -2334,12 +2335,23 @@ function updateSession(dt) {
     else if (tb.state === 'eating') { tb.timer -= dt; if (tb.chatT > 0 && (tb.chatT -= dt) <= 0 && Math.random() < .8) { if (grp.size >= 2 && Math.random() < .55) { const d = pick(TALK.duo); if (sayTable(tb, d[0], { force: true, replace: true })) { if (d[1]) S.later.push({ at: S.t + 2.7, tb, grp, txt: d[1] }); } } else sayTable(tb, chatterFor(grp)); } if (tb.timer <= 0) finishEating(tb); }
     else if (tb.state === 'done') drain(grp, dt / (T.drainDone * pt) * rate);
   }
-  // player
+  // player (chain busy -> next queued task immediately with zero dead-frame lag)
   K.t += dt;
-  if (K.busy > 0) { K.busy -= dt; K.moving = false; }
-  else if (K.cur) { if (K.path.length) moveAgent(K, dt, heroSpeed()); if (!K.path.length) { perform(K.cur); K.cur = null; } }
-  else if (K.queue.length) { K.cur = K.queue.shift(); const p = standPoint(K.cur); K.path = Math.hypot(p.x - K.x, p.y - K.y) < 1 ? [] : findPath(S.room.grid, K.x, K.y, p.x, p.y); }
-  else K.moving = false;
+  let remDt = dt;
+  if (K.busy > 0) {
+    if (K.busy > remDt) { K.busy -= remDt; K.moving = false; remDt = 0; }
+    else { remDt -= K.busy; K.busy = 0; }
+  }
+  if (remDt > 0) {
+    if (!K.cur && K.queue.length) { K.cur = K.queue.shift(); const p = standPoint(K.cur); K.path = Math.hypot(p.x - K.x, p.y - K.y) < 1 ? [] : findPath(S.room.grid, K.x, K.y, p.x, p.y); }
+    if (K.cur) {
+      if (K.path.length) moveAgent(K, remDt, heroSpeed());
+      if (!K.path.length) {
+        perform(K.cur); K.cur = null;
+        if (K.busy <= 0 && K.queue.length) { K.cur = K.queue.shift(); const p = standPoint(K.cur); K.path = Math.hypot(p.x - K.x, p.y - K.y) < 1 ? [] : findPath(S.room.grid, K.x, K.y, p.x, p.y); }
+      }
+    } else K.moving = false;
+  }
   // end conditions
   if (endless) { if (S.t >= S.callN * 150) { S.callN++; S.calls++; S.banner = { a: 'EXTRA CALL READY', b: 'A FRIEND IS WAITING BY THE PHONE', t: 0, life: 2.4 }; } if (S.lost >= STRIKES) endSession(); return; }
   if (S.lastCall && !S.groups.length && !S.ev) S.emptyT += dt; else S.emptyT = 0;
@@ -2615,23 +2627,28 @@ mOk.onclick = () => {
 const view = { cssW: 640, cssH: 480, dpr: 1, uis: 1.5, UIW: 427, UIH: 320, wx: 0, wy: 0, ws: 1, topH: 26, botH: 18 };
 // iOS notch / home indicator: the page reads the safe-area insets from a hidden probe element
 const SAFE = (() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)'; document.body.appendChild(d); return d; })();
-let insetOverride = null, layoutKey = '';
+let insetOverride = null, insetCache = null, layoutKey = '';
+window.addEventListener('resize', () => { insetCache = null; layoutKey = ''; });
+window.addEventListener('orientationchange', () => { insetCache = null; layoutKey = ''; });
 function safeInsets() {
   if (insetOverride) return insetOverride;
+  if (insetCache) return insetCache;
   const cs = getComputedStyle(SAFE), f = v => parseFloat(v) || 0;
-  return { t: f(cs.paddingTop), r: f(cs.paddingRight), b: f(cs.paddingBottom), l: f(cs.paddingLeft) };
+  return (insetCache = { t: f(cs.paddingTop), r: f(cs.paddingRight), b: f(cs.paddingBottom), l: f(cs.paddingLeft) });
 }
-// layout runs every frame but only recomputes when its inputs change (window size, pixel ratio, insets, graphics tier, HUD contents)
+// layout runs every frame but only recomputes when its inputs change (window size, pixel ratio, insets, graphics tier, shader mode, HUD contents)
 function layout() {
   const fullW = Math.max(1, document.documentElement.clientWidth || innerWidth), fullH = Math.max(1, document.documentElement.clientHeight || innerHeight), ins = safeInsets();
-  const key = fullW + '|' + fullH + '|' + (window.devicePixelRatio || 1) + '|' + GFX + '|' + ins.t + ',' + ins.r + ',' + ins.b + ',' + ins.l + '|' + (S && canCall() ? 1 : 0);
+  const shOn = !!(save.settings.shaders && GFX !== 'low' && !FX.lost);
+  const key = fullW + '|' + fullH + '|' + (window.devicePixelRatio || 1) + '|' + GFX + '|' + (shOn ? 1 : 0) + '|' + ins.t + ',' + ins.r + ',' + ins.b + ',' + ins.l + '|' + (S && canCall() ? 1 : 0);
   if (key === layoutKey && cv.width) return; layoutKey = key;
   const cssW = Math.max(1, fullW - ins.l - ins.r), cssH = Math.max(1, fullH - ins.t - ins.b);
   const dpr = GFX === 'low' ? 1 : Math.min(GFX === 'high' ? 3 : 2, window.devicePixelRatio || 1);
   const bw = Math.round(fullW * dpr), bh = Math.round(fullH * dpr);
   if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
   cv.style.width = fullW + 'px'; cv.style.height = fullH + 'px';
-  const gs = GFX === 'high' ? 2 : 1;
+  // Keep world canvas at crisp native 640x480 when WebGL shaders handle upscaling/lighting (4x faster upload & Canvas2D fills)
+  const gs = GFX === 'high' && !shOn ? 2 : 1;
   if (world.width !== W * gs) { world.width = W * gs; world.height = H * gs; }
   GS = gs;
   Object.assign(view, { cssW, cssH, dpr, ox: ins.l, oy: ins.t, fullW, fullH });
@@ -3142,9 +3159,12 @@ function drawScene(stations, sae, ents, room, alarm, withLabels = false) {
   for (let i = 0; i < ents.length; i++) ents[i].f();
   drawParts();
   drawLamps(room);
-  applyLighting(alarm);
-  drawMotes(room);
-  drawSparks();
+  const sh = FX.active();
+  if (!sh) {
+    applyLighting(alarm);
+    drawMotes(room);
+    drawSparks();
+  }
   if (withLabels) drawStationLabels(stations);
 }
 function renderWorldScene() {
@@ -3152,6 +3172,7 @@ function renderWorldScene() {
   drawScene(S.stations, S.sae, sceneEntities(), S.room, S.ev && S.ev.kind === 'drill', false);
 }
 function drawWorldUI(frozen) {
+  if (FX.active() && S) { drawMotes(S.room); drawSparks(); }
   drawStationLabels(S.stations);
   const ht = hover && !frozen && inWorld(hover.cx, hover.cy) ? hoverTarget(hover.w.x, hover.w.y) : null;
   if (hover) hover.tgt = ht;
@@ -3181,13 +3202,23 @@ function drawWorldUI(frozen) {
 }
 function renderWorld(frozen) { renderWorldScene(); drawWorldUI(frozen); }
 
-// ---------------------------------------------------------------- WebGL GLSL shader pipeline (HD-2D post-processing)
-// Multi-pass GPU pipeline: bright-pass extract -> dual-radius separable Gaussian bloom -> final composite
-// (sharp-bilinear pixel preservation, localized heat shimmer above simmering pots/stove, volumetric lamp shafts,
-// polished floor sheen, mood-aware filmic split-tone color grading, air-raid crimson glow, subtle vignette & grain).
-// World UI (hearts, bubbles, station chips, speech, HUD) renders on top at native DPR so text stays razor-sharp.
+// ---------------------------------------------------------------- WebGL GLSL shader pipeline (HD-2D post-processing, single-pass 60 FPS)
+// Fast GPU architecture:
+//   - Room lightmap, baked glow/volumetric lamp shafts/bloom halos, and pot/stove heat-haze mask are painted
+//     onto opaque black canvases (alpha=255 everywhere, avoiding unpremultiplied-alpha artifacts) and uploaded
+//     ONCE per room change (zero per-pixel light loops, zero FBO blur passes!).
+//   - Scene uploads via texSubImage2D at 640x480 without reallocating GPU memory.
+//   - One single GPU draw composites lighting + bloom/rays + specular sheen + heat haze + filmic split-tone grading + vignette.
+//   - World UI, motes, and sparks render cleanly on #c at native DPR above the #gl GPU layer.
 const FX = (() => {
-  const S = { ok: false, lost: false, cv: null, gl: null, quad: null, tex: null, fboA: null, fboB: null, texA: null, texB: null, bw: 320, bh: 240, progBright: null, progBlur: null, progComp: null, uBright: {}, uBlur: {}, uComp: {}, lights: new Float32Array(24), lcols: new Float32Array(36), pots: new Float32Array(24), lastW: 0, lastH: 0 };
+  const RW = 320, RH = 240, HW = 160, HH = 120;
+  const lightCanvas = mk(RW, RH), raysCanvas = mk(RW, RH), heatCanvas = mk(HW, HH);
+  const S = {
+    ok: false, lost: false, cv: null, gl: null, quad: null,
+    texScene: null, texLight: null, texRays: null, texHeat: null,
+    sceneW: 0, sceneH: 0, bakedVer: -1, lastW: 0, lastH: 0,
+    progComp: null,
+  };
   const VS = `
     attribute vec2 aPos;
     uniform float uFlipY;
@@ -3197,178 +3228,60 @@ const FX = (() => {
       gl_Position = vec4(aPos.x, uFlipY > 0.5 ? -aPos.y : aPos.y, 0.0, 1.0);
     }
   `;
-  const FS_BRIGHT = `
-    precision mediump float;
-    varying vec2 vUv;
-    uniform sampler2D uScene;
-    uniform float uThresh;
-    void main() {
-      vec3 c = texture2D(uScene, vUv).rgb;
-      float lum = dot(c, vec3(0.299, 0.587, 0.114));
-      float warm = max(c.r - c.b, 0.0) * 0.22;
-      float m = lum + warm;
-      float knee = 0.24;
-      float soft = clamp((m - uThresh + knee) / (2.0 * knee), 0.0, 1.0);
-      soft = soft * soft * (3.0 - 2.0 * soft);
-      float w = max(soft * 0.85, max(0.0, m - uThresh) * 2.2);
-      gl_FragColor = vec4(c * w, 1.0);
-    }
-  `;
-  const FS_BLUR = `
-    precision mediump float;
-    varying vec2 vUv;
-    uniform sampler2D uTex;
-    uniform vec2 uStep;
-    void main() {
-      vec3 s = texture2D(uTex, vUv).rgb * 0.227027;
-      s += texture2D(uTex, vUv + uStep * 1.384615).rgb * 0.316216;
-      s += texture2D(uTex, vUv - uStep * 1.384615).rgb * 0.316216;
-      s += texture2D(uTex, vUv + uStep * 3.230769).rgb * 0.070270;
-      s += texture2D(uTex, vUv - uStep * 3.230769).rgb * 0.070270;
-      gl_FragColor = vec4(s, 1.0);
-    }
-  `;
   const FS_COMP = `
     precision mediump float;
     varying vec2 vUv;
     uniform sampler2D uScene;
-    uniform sampler2D uBloom;
-    uniform vec2 uTexSize;
-    uniform vec2 uOutSize;
+    uniform sampler2D uLight;
+    uniform sampler2D uRays;
+    uniform sampler2D uHeat;
     uniform float uTime;
+    uniform float uGlowStr;
+    uniform float uCoreStr;
     uniform float uHigh;
-    uniform float uMood;
-    uniform float uAlarm;
+    uniform float uSat;
+    uniform vec3 uSh;
+    uniform vec3 uHi;
+    uniform float uAlarmPulse;
     uniform float uPropo;
     uniform float uDoorOpen;
-    uniform vec2 uLights[12];
-    uniform vec3 uLightCols[12];
-    uniform int uLightCount;
-    uniform vec4 uPots[6];
 
-    float hash(vec2 p) {
-      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-    }
-    float vnoise(vec2 p) {
-      vec2 i = floor(p), f = fract(p);
-      f = f * f * (3.0 - 2.0 * f);
-      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-                 mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-    }
-    // Sharp-bilinear sampling keeps pixel-art edges crisp at arbitrary/HiDPI aspect ratios
-    vec2 sharpUv(vec2 uv) {
-      vec2 texel = uv * uTexSize;
-      vec2 scale = max(vec2(1.0), uOutSize / uTexSize);
-      vec2 fl = floor(texel + 0.5);
-      vec2 diff = clamp((texel - fl) * scale, -0.5, 0.5);
-      return (fl + diff) / uTexSize;
-    }
-    vec3 grade(vec3 c) {
-      // Filmic S-curve contrast & gentle saturation richness
-      c = max(c, 0.0);
-      c = mix(c, c * c * (3.0 - 2.0 * c), 0.30);
-      float lum = dot(c, vec3(0.299, 0.587, 0.114));
-      c = mix(vec3(lum), c, uMood > 1.5 ? 1.18 : 1.14);
-      // Split-tone: deep indigo-plum shadows, warm candlelight amber highlights
-      vec3 sh = uMood > 1.5 ? vec3(0.015, 0.028, 0.075) : uMood > 0.5 ? vec3(0.032, 0.014, 0.042) : vec3(0.018, 0.012, 0.048);
-      vec3 hi = uMood > 0.5 && uMood < 1.5 ? vec3(1.06, 0.98, 0.87) : vec3(1.05, 0.99, 0.90);
-      float shW = pow(clamp(1.0 - lum, 0.0, 1.0), 2.0) * 0.45;
-      float hiW = pow(clamp(lum, 0.0, 1.0), 1.6) * 0.45;
-      c += sh * shW;
-      c = mix(c, c * hi, hiW);
-      if (uPropo > 0.5) {
-        c = mix(c, pow(c, vec3(0.96)) * vec3(1.03, 1.01, 0.98), 0.35);
-      }
-      // Soft shoulder rolloff so bright highlights glow instead of clipping harshly
-      c = (c * (1.0 + c * 0.10)) / (1.0 + c * 0.18);
-      return clamp(c, 0.0, 1.0);
-    }
     void main() {
       vec2 uv = vUv;
-      // Localized heat shimmer rising above hot stew pots and the stove (High tier)
-      if (uHigh > 0.5) {
-        float haze = 0.0;
-        for (int i = 0; i < 6; i++) {
-          vec4 pt = uPots[i];
-          if (pt.z > 0.5) {
-            vec2 d = (uv - pt.xy) * vec2(1.0, 1.35);
-            float above = smoothstep(0.045, -0.02, d.y) * smoothstep(-0.11, -0.015, d.y);
-            float horiz = exp(-d.x * d.x * 2600.0);
-            haze += above * horiz * pt.w;
-          }
-        }
-        // Stove heat shimmer on the right wall
-        vec2 sd = uv - vec2(0.955, 0.155);
-        haze += smoothstep(0.04, -0.02, sd.y) * smoothstep(-0.12, -0.02, sd.y) * exp(-sd.x * sd.x * 3200.0) * 1.1;
-        if (haze > 0.001) {
-          float wave = sin(uv.y * 190.0 - uTime * 9.0 + uv.x * 60.0) * 0.6
-                     + sin(uv.y * 115.0 - uTime * 6.5 - uv.x * 40.0) * 0.4;
-          uv.x += wave * haze * 0.0014;
-        }
+      // Subtle rising heat shimmer above hot pots & stove (High tier, strictly gated to top kitchen strip)
+      if (uHigh > 0.5 && vUv.y < 0.21) {
+        float h = texture2D(uHeat, vUv).r;
+        if (h > 0.02) uv.x += sin(uv.y * 165.0 - uTime * 8.5 + uv.x * 48.0) * h * 0.0016;
       }
-      vec3 base = texture2D(uScene, sharpUv(clamp(uv, 0.0, 1.0))).rgb;
-      vec3 bloom = texture2D(uBloom, vUv).rgb;
+      vec3 col = texture2D(uScene, uv).rgb * texture2D(uLight, uv).rgb;
+      vec3 rays = texture2D(uRays, uv).rgb;
 
-      // Real-time volumetric lamp shafts, specular sheen, and dynamic flickering light spill
-      vec3 rays = vec3(0.0);
-      float dustDrift = uHigh > 0.5 ? vnoise(vec2(vUv.x * 26.0 + uTime * 0.12, vUv.y * 18.0 - uTime * 0.08)) : 0.65;
-      float rayGain = uHigh > 0.5 ? 0.85 : 0.48;
-      for (int i = 0; i < 12; i++) {
-        if (i >= uLightCount) break;
-        vec2 lp = uLights[i];
-        vec3 lc = uLightCols[i];
-        float flick = 0.93 + 0.07 * sin(uTime * (4.1 + float(i) * 1.3) + float(i) * 2.1);
-        float dy = vUv.y - lp.y;
-        // Soft radial halo around the source
-        vec2 dp = (vUv - lp) * vec2(1.3333, 1.0);
-        float halo = exp(-dot(dp, dp) * 58.0) * 0.14 * flick;
-        rays += lc * halo;
-        // Angled volumetric cone pouring downward
-        if (dy > -0.005 && dy < 0.28) {
-          float dx = abs((vUv.x - lp.x) * 1.3333);
-          float coneW = 0.014 + dy * 0.48;
-          float beam = smoothstep(coneW, coneW * 0.16, dx) * smoothstep(0.28, 0.01, dy) * smoothstep(-0.005, 0.016, dy);
-          float shimmer = 0.72 + 0.28 * dustDrift;
-          rays += lc * beam * shimmer * 0.11 * flick;
-        }
-      }
-      // Cool corridor spill when the entry door swings open
+      // Single-pass HD-2D lighting: screen baked glow+bloom+volumetric cones + lift bright lamp cores
+      col = 1.0 - (1.0 - col) * (1.0 - min(rays * uGlowStr, vec3(0.88)));
+      col += rays * rays * uCoreStr;
+
+      // Cool corridor spill when entry door opens
       if (uDoorOpen > 0.01) {
-        vec2 dd = (vUv - vec2(0.01, 0.44)) * vec2(1.1, 1.4);
-        rays += vec3(0.32, 0.72, 0.85) * exp(-dot(dd, dd) * 18.0) * uDoorOpen * 0.26;
+        vec2 dd = (vUv - vec2(0.01, 0.44)) * vec2(1.4, 2.2);
+        col += vec3(0.26, 0.62, 0.78) * max(0.0, 1.0 - dot(dd, dd) * 3.8) * uDoorOpen * 0.26;
       }
 
-      // Subtle warm specular reflection sheen on the polished dining floor & counter front
-      float floorMask = smoothstep(0.28, 0.34, vUv.y) * smoothstep(0.96, 0.72, vUv.y);
-      float baseLum = dot(base, vec3(0.299, 0.587, 0.114));
-      vec3 sheen = rays * floorMask * smoothstep(0.18, 0.58, baseLum) * (uHigh > 0.5 ? 0.26 : 0.14);
+      // Filmic S-curve + split-tone grading + division-free tone shoulder
+      col = max(col, 0.0);
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.28);
+      float lum = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(vec3(lum), col, uSat);
+      float inv = 1.0 - lum;
+      col += uSh * (inv * inv);
+      col = mix(col, col * uHi, lum * lum * 0.45);
+      if (uPropo > 0.5) col = mix(col, col * vec3(1.04, 1.02, 0.98) + 0.015, 0.32);
+      col *= 1.0 - 0.068 * col;
 
-      // Composite selective bloom (warm-tinted soft screen blend) + volumetric light + sheen
-      vec3 col = base;
-      vec3 bloomTint = mix(bloom, bloom * vec3(1.08, 0.94, 0.82), 0.38);
-      float bStr = uHigh > 0.5 ? 0.46 : 0.32;
-      col = 1.0 - (1.0 - col) * (1.0 - clamp(bloomTint * bStr, 0.0, 0.85));
-      col += rays * rayGain + sheen;
-
-      col = grade(col);
-
-      // Dramatic crimson pulsing rim during Air Raid Drills
-      vec2 vc = vUv - 0.5;
-      float r2 = dot(vc * vec2(1.12, 1.0), vc * vec2(1.12, 1.0));
-      if (uAlarm > 0.01) {
-        float pulse = 0.5 + 0.5 * sin(uTime * 8.0);
-        float edge = smoothstep(0.12, 0.58, r2);
-        col = mix(col, col * vec3(1.16, 0.68, 0.66) + vec3(0.22, 0.02, 0.03), edge * uAlarm * (0.42 + 0.34 * pulse));
-      }
-
-      // Gentle cinematic vignette keeps the eye centered in the mess hall
-      float vigStr = uMood > 1.5 ? 0.46 : 0.32;
-      col *= 1.0 - smoothstep(0.18, 0.66, r2) * vigStr;
-
-      // Ultra-fine organic grain on High tier for tactile HD-2D warmth
-      if (uHigh > 0.5) {
-        float g = (hash(vUv * uOutSize + fract(uTime * 7.3) * 100.0) - 0.5) * 0.018;
-        col += g;
+      // Air Raid pulsing crimson edge (normal vignette is pre-baked into uLight at 320x240)
+      if (uAlarmPulse > 0.01) {
+        vec2 vc = (vUv - 0.5) * vec2(1.12, 1.0);
+        float edge = smoothstep(0.10, 0.58, dot(vc, vc));
+        col = mix(col, col * vec3(1.16, 0.66, 0.64) + vec3(0.24, 0.02, 0.03), edge * uAlarmPulse);
       }
 
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -3387,19 +3300,109 @@ const FX = (() => {
     const u = {}; names.forEach(n => u[n] = gl.getUniformLocation(p, n));
     return { p, u, aPos: gl.getAttribLocation(p, 'aPos') };
   }
-  function makeTex(gl, w, h) {
+  function makeTex(gl, nearest) {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, nearest ? gl.NEAREST : gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, nearest ? gl.NEAREST : gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    if (w && h) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     return t;
   }
-  function makeFbo(gl, tex) {
-    const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null); return f;
+  function bakeLight(room) {
+    // Downsample smooth lightmap to 320x240 and pre-multiply room vignette so FS_COMP skips per-pixel vignette math
+    const c = lightCanvas.getContext('2d');
+    c.globalCompositeOperation = 'source-over';
+    c.imageSmoothingEnabled = true;
+    c.drawImage(lightmap, 0, 0, RW, RH);
+    const vigStr = room.dim ? 0.44 : 0.30;
+    c.save();
+    c.translate(RW * 0.5, RH * 0.5);
+    c.scale(RW / 1.12, RH);
+    const gr = c.createRadialGradient(0, 0, Math.sqrt(0.18), 0, 0, Math.sqrt(0.66));
+    gr.addColorStop(0, 'rgba(0,0,0,0)');
+    gr.addColorStop(1, `rgba(0,0,0,${vigStr})`);
+    c.fillStyle = gr;
+    c.fillRect(-1, -1, 2, 2);
+    c.restore();
+  }
+  function bakeRays(room) {
+    // Paint onto an opaque #000000 canvas so alpha is 255 everywhere and Canvas2D premultiplies glowmap cleanly
+    const c = raysCanvas.getContext('2d'), sx = RW / W, sy = RH / H;
+    c.globalCompositeOperation = 'source-over';
+    c.globalAlpha = 1;
+    c.imageSmoothingEnabled = true;
+    c.fillStyle = '#000000';
+    c.fillRect(0, 0, RW, RH);
+    c.globalCompositeOperation = 'lighter';
+    c.globalAlpha = 0.80;
+    c.drawImage(glowmap, 0, 0, RW, RH);
+    c.globalAlpha = 1;
+    const ls = lampSpots(room), dimMul = room.dim ? 1.18 : 1.0;
+    const warmRGB = room.decor ? '255,186,112' : room.dim ? '255,176,92' : '255,204,128';
+    const drawRadial = (x, y, r, rgb, a0, a1) => {
+      const px = x * sx, py = y * sy, pr = r * sx;
+      const gr = c.createRadialGradient(px, py, 0, px, py, pr);
+      gr.addColorStop(0, `rgba(${rgb},${a0})`);
+      if (a1 > 0) gr.addColorStop(.45, `rgba(${rgb},${a1})`);
+      gr.addColorStop(1, `rgba(${rgb},0)`);
+      c.fillStyle = gr; c.fillRect(px - pr, py - pr, pr * 2, pr * 2);
+    };
+    const drawCone = (x, y, h, w0, w1, a) => {
+      const px = x * sx, py = y * sy, ph = h * sy;
+      const cg = c.createLinearGradient(0, py, 0, py + ph);
+      cg.addColorStop(0, `rgba(${warmRGB},${a})`);
+      cg.addColorStop(.52, `rgba(${warmRGB},${(a * 0.36).toFixed(3)})`);
+      cg.addColorStop(1, `rgba(${warmRGB},0)`);
+      c.fillStyle = cg; c.beginPath();
+      c.moveTo(px - w0 * sx, py); c.lineTo(px + w0 * sx, py);
+      c.lineTo(px + w1 * sx, py + ph); c.lineTo(px - w1 * sx, py + ph);
+      c.closePath(); c.fill();
+    };
+    const drawLamp = (x, y, h, w0, w1, haloR) => {
+      drawRadial(x, y, haloR * 1.65, warmRGB, +(0.12 * dimMul).toFixed(3), +(0.04 * dimMul).toFixed(3));
+      drawRadial(x, y, haloR, warmRGB, +(0.26 * dimMul).toFixed(3), +(0.09 * dimMul).toFixed(3));
+      // Two overlapping cones feather the volumetric shaft sides softly
+      drawCone(x, y, h, w0 * 1.45, w1 * 1.24, +(0.09 * dimMul).toFixed(3));
+      drawCone(x, y, h * 0.92, w0, w1 * 0.86, +(0.14 * dimMul).toFixed(3));
+    };
+    for (let i = 0; i < ls.counter.length; i++) drawLamp(ls.counter[i], 54, 100, 6, 44, 30);
+    for (let i = 0; i < ls.tables.length; i++) drawLamp(ls.tables[i][0], ls.tables[i][1] + 12, 118, 6, 48, 34);
+    // Warm stove ember glow & bloom, plus District 13 sensor glow
+    drawRadial(611, 108, 68, '255,140,72', 0.14, 0.04);
+    drawRadial(611, 108, 34, '255,126,56', 0.36, 0.14);
+    drawRadial(114, 76, 28, '154,134,200', 0.28, 0.08);
+    // Subtle warm floor sheen beneath dining tables baked directly at zero per-frame shader cost
+    for (let i = 0; i < room.tables.length; i++) {
+      const t = room.tables[i];
+      drawRadial(t.cx, t.cy + 28, 62, warmRGB, 0.09, 0.03);
+    }
+    c.globalCompositeOperation = 'source-over';
+  }
+  function bakeHeat(room) {
+    // Opaque black mask with smooth red-channel heat plumes above hot pots and the right-wall stove
+    const c = heatCanvas.getContext('2d'), sx = HW / W, sy = HH / H;
+    c.globalCompositeOperation = 'source-over';
+    c.fillStyle = '#000000';
+    c.fillRect(0, 0, HW, HH);
+    c.globalCompositeOperation = 'lighter';
+    const addPlume = (cx, cy, rx, ry, str) => {
+      c.save();
+      c.translate(cx * sx, cy * sy);
+      c.scale(rx * sx, ry * sy);
+      const gr = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+      gr.addColorStop(0, `rgba(255,0,0,${str})`);
+      gr.addColorStop(.55, `rgba(255,0,0,${(str * 0.45).toFixed(3)})`);
+      gr.addColorStop(1, 'rgba(255,0,0,0)');
+      c.fillStyle = gr;
+      c.beginPath(); c.arc(0, 0, 1, 0, Math.PI * 2); c.fill();
+      c.restore();
+    };
+    for (let i = 0; i < room.xs.length; i++) {
+      const id = room.menu[i];
+      if (id && DISHES[id] && DISHES[id].hot) addPlume(room.xs[i], 65, 22, 22, DISHES[id].station === 'pot' ? 0.90 : 0.50);
+    }
+    addPlume(611, 52, 16, 24, 1.0);
+    c.globalCompositeOperation = 'source-over';
   }
   function init() {
     if (S.ok || S.lost) return S.ok;
@@ -3409,92 +3412,79 @@ const FX = (() => {
       const gl = c.getContext('webgl', { alpha: false, depth: false, stencil: false, antialias: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
       if (!gl) { S.lost = true; return false; }
       c.addEventListener('webglcontextlost', e => { e.preventDefault(); S.ok = false; S.lost = true; c.hidden = true; });
-      const progBright = link(gl, VS, FS_BRIGHT, ['uFlipY', 'uScene', 'uThresh']);
-      const progBlur = link(gl, VS, FS_BLUR, ['uFlipY', 'uTex', 'uStep']);
-      const progComp = link(gl, VS, FS_COMP, ['uFlipY', 'uScene', 'uBloom', 'uTexSize', 'uOutSize', 'uTime', 'uHigh', 'uMood', 'uAlarm', 'uPropo', 'uDoorOpen', 'uLights', 'uLightCols', 'uLightCount', 'uPots']);
-      if (!progBright || !progBlur || !progComp) { S.lost = true; return false; }
+      const progComp = link(gl, VS, FS_COMP, ['uFlipY', 'uScene', 'uLight', 'uRays', 'uHeat', 'uTime', 'uGlowStr', 'uCoreStr', 'uHigh', 'uSat', 'uSh', 'uHi', 'uAlarmPulse', 'uPropo', 'uDoorOpen']);
+      if (!progComp) { S.lost = true; return false; }
       const quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-      const tex = makeTex(gl, 0, 0), texA = makeTex(gl, S.bw, S.bh), texB = makeTex(gl, S.bw, S.bh);
-      const fboA = makeFbo(gl, texA), fboB = makeFbo(gl, texB);
-      Object.assign(S, { ok: true, cv: c, gl, quad, tex, texA, texB, fboA, fboB, progBright, progBlur, progComp });
+      const texScene = makeTex(gl, true);
+      const texLight = makeTex(gl, false);
+      const texRays = makeTex(gl, false);
+      const texHeat = makeTex(gl, false);
+      Object.assign(S, { ok: true, cv: c, gl, quad, texScene, texLight, texRays, texHeat, progComp });
       return true;
     } catch (e) { console.warn('WebGL shader init failed, falling back to Canvas2D:', e); S.lost = true; return false; }
-  }
-  function bindQuad(gl, pr) {
-    gl.useProgram(pr.p);
-    gl.bindBuffer(gl.ARRAY_BUFFER, S.quad);
-    gl.enableVertexAttribArray(pr.aPos);
-    gl.vertexAttribPointer(pr.aPos, 2, gl.FLOAT, false, 0, 0);
   }
   function active() { return !!(save.settings.shaders && GFX !== 'low' && init()); }
   function hide() { if (S.cv && !S.cv.hidden) S.cv.hidden = true; }
   function render(srcCanvas, cssX, cssY, cssW, cssH, outW, outH, room, stations, alarm, propo, doorOpen) {
     if (!active()) { hide(); return null; }
     const gl = S.gl, hi = GFX === 'high';
-    const dw = clamp(Math.round(outW), 64, 1600), dh = clamp(Math.round(outH), 64, 1200);
+    const dw = W, dh = H;
     if (S.lastW !== dw || S.lastH !== dh) { S.cv.width = dw; S.cv.height = dh; S.lastW = dw; S.lastH = dh; }
     S.cv.style.left = Math.round(cssX) + 'px'; S.cv.style.top = Math.round(cssY) + 'px';
     S.cv.style.width = Math.round(cssW) + 'px'; S.cv.style.height = Math.round(cssH) + 'px';
+    S.cv.style.imageRendering = 'pixelated';
     if (S.cv.hidden) S.cv.hidden = false;
-    // Collect active lights & hot simmering pot positions from the room
-    const ls = lampSpots(room), lights = S.lights, lcols = S.lcols;
-    let lc = 0;
-    const addL = (x, y, r, g, b) => { if (lc >= 12) return; lights[lc * 2] = x / W; lights[lc * 2 + 1] = y / H; lcols[lc * 3] = r; lcols[lc * 3 + 1] = g; lcols[lc * 3 + 2] = b; lc++; };
-    const warmth = room.decor ? [1.0, .74, .44] : room.dim ? [1.0, .68, .34] : [1.0, .78, .48];
-    for (let i = 0; i < ls.counter.length; i++) addL(ls.counter[i], 54, warmth[0], warmth[1], warmth[2]);
-    for (let i = 0; i < ls.tables.length; i++) addL(ls.tables[i][0], ls.tables[i][1] + 12, warmth[0], warmth[1], warmth[2]);
-    addL(611, 108, 1.0, .48, .20); // warm stove embers
-    addL(114, 76, .62, .52, .95); // District 13 sensor glow
-    const pots = S.pots; pots.fill(0);
-    if (stations) for (let i = 0; i < Math.min(6, stations.length); i++) {
-      const st = stations[i];
-      if (st && st.dish && DISHES[st.dish].hot && st.portions > 0) {
-        pots[i * 4] = st.x / W; pots[i * 4 + 1] = 86 / H; pots[i * 4 + 2] = 1; pots[i * 4 + 3] = DISHES[st.dish].station === 'pot' ? 1 : .6;
-      }
-    }
-    // Upload scene texture
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, S.tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
-    // Pass 1: Bright-pass extraction -> fboA (high threshold so only true emissives & bright highlights bloom)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, S.fboA); gl.viewport(0, 0, S.bw, S.bh);
-    bindQuad(gl, S.progBright);
-    gl.uniform1f(S.progBright.u.uFlipY, 0);
-    gl.uniform1i(S.progBright.u.uScene, 0);
-    gl.uniform1f(S.progBright.u.uThresh, hi ? 0.72 : 0.78);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    // Pass 2: Separable Gaussian bloom blur (2 dual-radius passes on High, 1 on Medium)
-    bindQuad(gl, S.progBlur);
-    gl.uniform1f(S.progBlur.u.uFlipY, 0);
-    gl.uniform1i(S.progBlur.u.uTex, 0);
-    const passes = hi ? [1.2, 2.5] : [1.35];
-    for (let p = 0; p < passes.length; p++) {
-      const sp = passes[p];
-      gl.bindFramebuffer(gl.FRAMEBUFFER, S.fboB); gl.bindTexture(gl.TEXTURE_2D, S.texA);
-      gl.uniform2f(S.progBlur.u.uStep, sp / S.bw, 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, S.fboA); gl.bindTexture(gl.TEXTURE_2D, S.texB);
-      gl.uniform2f(S.progBlur.u.uStep, 0, sp / S.bh); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    // Upload 320x240 lighting+vignette, 320x240 baked glow+rays+sheen, and 160x120 heat mask ONCE per room change
+    if (S.bakedVer !== lightmap.ver) {
+      S.bakedVer = lightmap.ver;
+      bakeLight(room);
+      bakeRays(room);
+      bakeHeat(room);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, S.texLight);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, lightCanvas);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, S.texRays);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, raysCanvas);
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, S.texHeat);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, heatCanvas);
     }
-    // Pass 3: Final HD-2D composite directly to the #gl GPU compositor canvas (zero ReadPixels stall!)
+    // Upload scene texture using texSubImage2D after initial allocation
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, S.texScene);
+    if (S.sceneW !== srcCanvas.width || S.sceneH !== srcCanvas.height) {
+      S.sceneW = srcCanvas.width; S.sceneH = srcCanvas.height;
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
+    } else {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
+    }
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, S.texLight);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, S.texRays);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, S.texHeat);
+    // Single-pass HD-2D composite directly to #gl with CPU-precomputed mood/flicker/alarm uniforms
+    const flick = 0.90 + Math.sin(clock * 7.3) * 0.04 + Math.sin(clock * 2.1) * 0.04;
+    const dim = !!room.dim, decor = !dim && !!room.decor;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, dw, dh);
-    bindQuad(gl, S.progComp);
-    const u = S.progComp.u;
+    const pr = S.progComp, u = pr.u;
+    gl.useProgram(pr.p);
+    gl.bindBuffer(gl.ARRAY_BUFFER, S.quad);
+    gl.enableVertexAttribArray(pr.aPos);
+    gl.vertexAttribPointer(pr.aPos, 2, gl.FLOAT, false, 0, 0);
     gl.uniform1f(u.uFlipY, 1);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, S.tex); gl.uniform1i(u.uScene, 0);
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, S.texA); gl.uniform1i(u.uBloom, 1);
-    gl.uniform2f(u.uTexSize, srcCanvas.width, srcCanvas.height);
-    gl.uniform2f(u.uOutSize, dw, dh);
+    gl.uniform1i(u.uScene, 0);
+    gl.uniform1i(u.uLight, 1);
+    gl.uniform1i(u.uRays, 2);
+    gl.uniform1i(u.uHeat, 3);
     gl.uniform1f(u.uTime, clock);
+    gl.uniform1f(u.uGlowStr, (hi ? 0.94 : 0.72) * flick);
+    gl.uniform1f(u.uCoreStr, (hi ? 0.24 : 0.12) * flick);
     gl.uniform1f(u.uHigh, hi ? 1 : 0);
-    gl.uniform1f(u.uMood, room.dim ? 2 : room.decor ? 1 : 0);
-    gl.uniform1f(u.uAlarm, alarm ? 1 : 0);
+    gl.uniform1f(u.uSat, dim ? 1.18 : 1.14);
+    if (dim) { gl.uniform3f(u.uSh, 0.0063, 0.0117, 0.0324); gl.uniform3f(u.uHi, 1.05, 0.99, 0.90); }
+    else if (decor) { gl.uniform3f(u.uSh, 0.0135, 0.0063, 0.0180); gl.uniform3f(u.uHi, 1.06, 0.98, 0.86); }
+    else { gl.uniform3f(u.uSh, 0.0081, 0.0054, 0.0207); gl.uniform3f(u.uHi, 1.05, 0.99, 0.90); }
+    gl.uniform1f(u.uAlarmPulse, alarm ? 0.42 + 0.34 * (0.5 + 0.5 * Math.sin(clock * 8.0)) : 0);
     gl.uniform1f(u.uPropo, propo ? 1 : 0);
     gl.uniform1f(u.uDoorOpen, clamp(doorOpen || 0, 0, 1));
-    gl.uniform2fv(u.uLights, lights);
-    gl.uniform3fv(u.uLightCols, lcols);
-    gl.uniform1i(u.uLightCount, lc);
-    gl.uniform4fv(u.uPots, pots);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return S.cv;
   }
@@ -3930,11 +3920,11 @@ function renderSettings() {
   pHeading('SETTINGS', C.off, 3);
   pText('GRAPHICS', C.amb);
   pButtons(['low', 'medium', 'high'].map(v => ({ label: v.toUpperCase(), on: () => setGfx(v), sel: GFX === v, z: 1 })), 26, 100);
-  pText({ low: 'LOW: NATIVE CSS RESOLUTION, NO DYNAMIC SHADOWS, SIMPLE LIGHTING, NO SHADERS. BEST FOR OLDER DEVICES.', medium: 'MEDIUM: SHARP HIGH-DPI LOOK, CONTACT SHADOWS, LAMP LIGHTING, STEAM AND STANDARD WEBGL SHADERS (BLOOM, LIGHTING, COLOR GRADING).', high: 'HIGH: 2X INTERNAL WORLD, SOFT SHADOWS, FULL HD-2D WEBGL SHADERS (WIDE BLOOM, VOLUMETRIC LAMP RAYS, POT HEAT HAZE, SPECULAR SHEEN).' }[GFX], C.dim);
+  pText({ low: 'LOW: NATIVE CSS RESOLUTION, NO DYNAMIC SHADOWS, SIMPLE LIGHTING, NO SHADERS. BEST FOR OLDER DEVICES.', medium: 'MEDIUM: CRISP HIGH-DPI UI, CONTACT SHADOWS, LAMP LIGHTING, STEAM AND FAST SINGLE-PASS WEBGL SHADERS (BLOOM, RAYS, COLOR GRADING).', high: 'HIGH: SOFT SHADOWS, EXTRA MOTES, FULL HD-2D SINGLE-PASS SHADERS (POT HEAT HAZE, STRONGER LAMP RAYS, FLOOR SHEEN). 2X WORLD WHEN SHADERS ARE OFF.' }[GFX], C.dim);
   pText('CHANGES APPLY INSTANTLY, EVEN MID-SHIFT.', C.mute);
   pText('SHADERS', C.amb);
   pButtons([{ label: save.settings.shaders ? 'SHADERS: ON' : 'SHADERS: OFF', on: () => setShaders(!save.settings.shaders), sel: !!save.settings.shaders, z: 1 }], 26);
-  pText(GFX === 'low' ? 'SWITCH GRAPHICS TO MEDIUM OR HIGH TO ENABLE WEBGL SHADERS.' : FX.lost ? 'WEBGL UNAVAILABLE ON THIS DEVICE; USING CANVAS2D FALLBACK.' : 'GLSL BLOOM, VOLUMETRIC LAMP RAYS, HEAT HAZE AND FILMIC COLOR GRADING. TOGGLE TO COMPARE.', C.mute);
+  pText(GFX === 'low' ? 'SWITCH GRAPHICS TO MEDIUM OR HIGH TO ENABLE WEBGL SHADERS.' : FX.lost ? 'WEBGL UNAVAILABLE ON THIS DEVICE; USING CANVAS2D FALLBACK.' : 'SINGLE-PASS GLSL LIGHTING, VOLUMETRIC LAMP RAYS, HEAT HAZE AND FILMIC GRADING. TOGGLE TO COMPARE.', C.mute);
   diffPicker();
   pText('SCREEN SHAKE', C.amb);
   pButtons([{ label: save.settings.shake ? 'SHAKE: ON' : 'SHAKE: OFF', on: () => { save.settings.shake = !save.settings.shake; writeSave(save); if (save.settings.shake) addShake(4, .3); }, z: 1 }], 26);
