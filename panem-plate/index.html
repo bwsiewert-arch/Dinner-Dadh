@@ -475,7 +475,6 @@ function drawChar(L, x, y, dir, t, moving, o = {}) {
   const mood = o.mood || 'n';
   if (o.seated) {
     kind = o.eat ? 'eat' : 'sit'; frame = o.eat ? Math.floor(t * 2.6) % 2 : 0;
-    if (!o.eat && Math.sin(t * 2.3 + (o.phase || 0)) > .55) bob = -1;
   } else if (moving) { kind = 'walk'; frame = Math.floor(t * 8) % 4; }
   else { kind = 'idle'; frame = (t % 3.4) < .14 ? 2 : (Math.sin(t * 2.2 + (o.phase || 0)) > .2 ? 1 : 0); }
   const d = o.seated ? 'S' : dir === 0 ? 'D' : dir === 1 ? 'U' : 'S';
@@ -2020,8 +2019,18 @@ function seatGroup(grp, tb) {
   S.queue.splice(S.queue.indexOf(grp), 1); assignSpots();
   grp.state = 'toTable'; grp.table = tb.i; grp.spot = -1;
   Object.assign(tb, { state: 'reserved', group: grp, served: 0, need: 0, watered: false, caked: false, banquet: false });
-  const SEATS = { 1: [[-1, 0]], 2: [[-1, 0], [1, 0]], 4: [[-1, -13], [-1, 13], [1, -13], [1, 13]] }, sx = tb.big ? 62 : 56;
-  grp.members.forEach((m, j) => { const [sd, sy] = (SEATS[grp.size] || SEATS[2])[j] || [j % 2 ? 1 : -1, 0]; m.side = sd; m.path = findPath(S.room.grid, m.x, m.y, tb.cx + sd * sx, tb.cy + 4 + sy); });
+  const SEATS = tb.big
+    ? { 1: [[-1, 13]], 2: [[-1, 13], [1, 13]], 4: [[-1, -13], [-1, 13], [1, -13], [1, 13]] }
+    : { 1: [[-1, 0]], 2: [[-1, 0], [1, 0]], 4: [[-1, -13], [-1, 13], [1, -13], [1, 13]] };
+  const sx = tb.big ? 62 : 56;
+  grp.members.forEach((m, j) => {
+    const [sd, sy] = (SEATS[grp.size] || SEATS[2])[j] || [j % 2 ? 1 : -1, tb.big ? 13 : 0];
+    m.side = sd; m.seatX = tb.cx + sd * sx; m.seatY = tb.cy + 4 + sy;
+    const p = findPath(S.room.grid, m.x, m.y, m.seatX, m.seatY);
+    const last = p.length ? p[p.length - 1] : m;
+    if (Math.hypot(last.x - m.seatX, last.y - m.seatY) > .5) p.push({ x: m.seatX, y: m.seatY });
+    m.path = p;
+  });
   grp.patience = Math.min(5, grp.patience + 1); sfx.seat();
   if (grp.sect === tb.col) {
     const b = Math.round(MATCH_BONUS * grp.size * bonusMul()); S.credits += b; S.matches++; grp.patience = Math.min(5, grp.patience + .5);
@@ -2317,7 +2326,7 @@ function updateSession(dt) {
     } else if (grp.state === 'toTable') {
       if (arrived) {
         const tb = S.tables[grp.table];
-        grp.state = 'seated'; grp.members.forEach(m => { m.seated = true; m.dir = m.side < 0 ? 3 : 2; });
+        grp.state = 'seated'; grp.members.forEach(m => { if (m.seatX !== undefined) { m.x = m.seatX; m.y = m.seatY; } m.seated = true; m.dir = m.side < 0 ? 3 : 2; });
         tb.state = 'reading'; tb.timer = rand(1.1, 1.65);
       }
     } else if (grp.state === 'leave') {
