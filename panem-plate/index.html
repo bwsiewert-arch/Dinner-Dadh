@@ -7,6 +7,9 @@
 <style>
   html,body{margin:0;height:100%;background:#14111c;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
   canvas{display:block;position:absolute;left:0;top:0;image-rendering:pixelated;image-rendering:crisp-edges}
+  #gl{z-index:0;pointer-events:none;image-rendering:auto}
+  #gl[hidden]{display:none}
+  #c{z-index:1}
   #modal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(14,10,26,.8);z-index:5;padding:16px;box-sizing:border-box}
   #modal[hidden]{display:none}
   #modal .box{max-height:100%;overflow:auto;width:min(520px,100%);background:#332f3f;border:3px solid #b3aea2;box-shadow:0 0 0 3px #1b1626,0 10px 40px rgba(0,0,0,.6);padding:16px;box-sizing:border-box;color:#f3f1e8;font:14px/1.45 ui-monospace,Menlo,Consolas,"Courier New",monospace}
@@ -22,6 +25,7 @@
 </style>
 </head>
 <body>
+<canvas id="gl" hidden aria-hidden="true"></canvas>
 <canvas id="c" aria-label="Panem Plate game"></canvas>
 <div id="modal" hidden>
   <div class="box" role="dialog" aria-modal="true" aria-labelledby="mTitle">
@@ -1076,7 +1080,7 @@ function defaultSave() {
     endless: { board: [], bestScore: 0, mostServed: 0, bestChain: 0, runs: 0, bestMinutes: 0 },
     challenge: { stars: {}, best: {} },
     stats: { perfects: 0, shiftsPlayed: 0, customersServed: 0, customersLost: 0, totalCredits: 0, bestChainEver: 0 },
-    settings: { muted: false, hero: 'katniss', gfx: 'medium', diff: 'normal', shake: true, chat: true, music: true }, savedAt: null,
+    settings: { muted: false, hero: 'katniss', gfx: 'medium', diff: 'normal', shake: true, chat: true, music: true, shaders: true }, savedAt: null,
   };
 }
 const num = (v, lo, hi, def) => Number.isFinite(+v) ? clamp(Math.floor(+v), lo, hi) : def;
@@ -1109,7 +1113,7 @@ function normalizeSave(o) {
   const st = o.settings || {};
   d.settings.muted = !!st.muted; d.settings.hero = HEROES.some(h => h.id === st.hero) ? st.hero : 'katniss';
   d.settings.gfx = ['low', 'medium', 'high'].includes(st.gfx) ? st.gfx : 'medium';
-  d.settings.diff = DIFFS[st.diff] ? st.diff : 'normal'; d.settings.shake = st.shake !== false; d.settings.chat = st.chat !== false; d.settings.music = st.music !== false;
+  d.settings.diff = DIFFS[st.diff] ? st.diff : 'normal'; d.settings.shake = st.shake !== false; d.settings.chat = st.chat !== false; d.settings.music = st.music !== false; d.settings.shaders = st.shaders !== false;
   d.savedAt = typeof o.savedAt === 'string' ? o.savedAt.slice(0, 40) : null;
   syncHeroes(d);
   return d;
@@ -2568,6 +2572,7 @@ function showToast(s) { toasts.push({ s, t: 0 }); }
 if (pendingUnlocks.length) setTimeout(() => announceSecrets(pendingUnlocks), 400);
 if (saveNotice) setTimeout(() => showToast(saveNotice), 200);
 function setGfx(v) { GFX = v; save.settings.gfx = v; writeSave(save); } // applied live by layout(); never restarts a shift
+function setShaders(on) { save.settings.shaders = !!on; writeSave(save); }
 
 // ---------------------------------------------------------------- export/import modal
 const $ = id => document.getElementById(id);
@@ -3119,7 +3124,7 @@ function sceneEntities() {
   }
   return ents;
 }
-function drawScene(stations, sae, ents, room, alarm) {
+function drawScene(stations, sae, ents, room, alarm, withLabels = false) {
   g.drawImage(bgCanvas, 0, 0);
   drawSae(sae);
   g.drawImage(counterCanvas, 0, 0);
@@ -3140,11 +3145,14 @@ function drawScene(stations, sae, ents, room, alarm) {
   applyLighting(alarm);
   drawMotes(room);
   drawSparks();
-  drawStationLabels(stations);
+  if (withLabels) drawStationLabels(stations);
 }
-function renderWorld(frozen) {
+function renderWorldScene() {
   g = worldCtx; g.setTransform(GS, 0, 0, GS, 0, 0); g.imageSmoothingEnabled = false; g.clearRect(0, 0, W, H);
-  drawScene(S.stations, S.sae, sceneEntities(), S.room, S.ev && S.ev.kind === 'drill');
+  drawScene(S.stations, S.sae, sceneEntities(), S.room, S.ev && S.ev.kind === 'drill', false);
+}
+function drawWorldUI(frozen) {
+  drawStationLabels(S.stations);
   const ht = hover && !frozen && inWorld(hover.cx, hover.cy) ? hoverTarget(hover.w.x, hover.w.y) : null;
   if (hover) hover.tgt = ht;
   if (ht && ht.type === 'table') { if (ht.tb.big) drawBrackets(ht.tb.cx - 60, ht.tb.cy - 34, 120, 56, C.off); else drawBrackets(ht.tb.cx - 50, ht.tb.cy - 24, 100, 40, C.off); }
@@ -3171,7 +3179,333 @@ function renderWorld(frozen) {
     text(g, f.txt, x + 4, y + 2, f.col);
   }
 }
-function blitWorld(x, y, w, h) { ctx.imageSmoothingEnabled = false; ctx.drawImage(world, 0, 0, world.width, world.height, Math.round(x * view.dpr), Math.round(y * view.dpr), Math.round(w * view.dpr), Math.round(h * view.dpr)); }
+function renderWorld(frozen) { renderWorldScene(); drawWorldUI(frozen); }
+
+// ---------------------------------------------------------------- WebGL GLSL shader pipeline (HD-2D post-processing)
+// Multi-pass GPU pipeline: bright-pass extract -> dual-radius separable Gaussian bloom -> final composite
+// (sharp-bilinear pixel preservation, localized heat shimmer above simmering pots/stove, volumetric lamp shafts,
+// polished floor sheen, mood-aware filmic split-tone color grading, air-raid crimson glow, subtle vignette & grain).
+// World UI (hearts, bubbles, station chips, speech, HUD) renders on top at native DPR so text stays razor-sharp.
+const FX = (() => {
+  const S = { ok: false, lost: false, cv: null, gl: null, quad: null, tex: null, fboA: null, fboB: null, texA: null, texB: null, bw: 320, bh: 240, progBright: null, progBlur: null, progComp: null, uBright: {}, uBlur: {}, uComp: {}, lights: new Float32Array(24), lcols: new Float32Array(36), pots: new Float32Array(24), lastW: 0, lastH: 0 };
+  const VS = `
+    attribute vec2 aPos;
+    uniform float uFlipY;
+    varying vec2 vUv;
+    void main() {
+      vUv = aPos * 0.5 + 0.5;
+      gl_Position = vec4(aPos.x, uFlipY > 0.5 ? -aPos.y : aPos.y, 0.0, 1.0);
+    }
+  `;
+  const FS_BRIGHT = `
+    precision mediump float;
+    varying vec2 vUv;
+    uniform sampler2D uScene;
+    uniform float uThresh;
+    void main() {
+      vec3 c = texture2D(uScene, vUv).rgb;
+      float lum = dot(c, vec3(0.299, 0.587, 0.114));
+      float warm = max(c.r - c.b, 0.0) * 0.22;
+      float m = lum + warm;
+      float knee = 0.24;
+      float soft = clamp((m - uThresh + knee) / (2.0 * knee), 0.0, 1.0);
+      soft = soft * soft * (3.0 - 2.0 * soft);
+      float w = max(soft * 0.85, max(0.0, m - uThresh) * 2.2);
+      gl_FragColor = vec4(c * w, 1.0);
+    }
+  `;
+  const FS_BLUR = `
+    precision mediump float;
+    varying vec2 vUv;
+    uniform sampler2D uTex;
+    uniform vec2 uStep;
+    void main() {
+      vec3 s = texture2D(uTex, vUv).rgb * 0.227027;
+      s += texture2D(uTex, vUv + uStep * 1.384615).rgb * 0.316216;
+      s += texture2D(uTex, vUv - uStep * 1.384615).rgb * 0.316216;
+      s += texture2D(uTex, vUv + uStep * 3.230769).rgb * 0.070270;
+      s += texture2D(uTex, vUv - uStep * 3.230769).rgb * 0.070270;
+      gl_FragColor = vec4(s, 1.0);
+    }
+  `;
+  const FS_COMP = `
+    precision mediump float;
+    varying vec2 vUv;
+    uniform sampler2D uScene;
+    uniform sampler2D uBloom;
+    uniform vec2 uTexSize;
+    uniform vec2 uOutSize;
+    uniform float uTime;
+    uniform float uHigh;
+    uniform float uMood;
+    uniform float uAlarm;
+    uniform float uPropo;
+    uniform float uDoorOpen;
+    uniform vec2 uLights[12];
+    uniform vec3 uLightCols[12];
+    uniform int uLightCount;
+    uniform vec4 uPots[6];
+
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+    }
+    float vnoise(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                 mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+    }
+    // Sharp-bilinear sampling keeps pixel-art edges crisp at arbitrary/HiDPI aspect ratios
+    vec2 sharpUv(vec2 uv) {
+      vec2 texel = uv * uTexSize;
+      vec2 scale = max(vec2(1.0), uOutSize / uTexSize);
+      vec2 fl = floor(texel + 0.5);
+      vec2 diff = clamp((texel - fl) * scale, -0.5, 0.5);
+      return (fl + diff) / uTexSize;
+    }
+    vec3 grade(vec3 c) {
+      // Filmic S-curve contrast & gentle saturation richness
+      c = max(c, 0.0);
+      c = mix(c, c * c * (3.0 - 2.0 * c), 0.30);
+      float lum = dot(c, vec3(0.299, 0.587, 0.114));
+      c = mix(vec3(lum), c, uMood > 1.5 ? 1.18 : 1.14);
+      // Split-tone: deep indigo-plum shadows, warm candlelight amber highlights
+      vec3 sh = uMood > 1.5 ? vec3(0.015, 0.028, 0.075) : uMood > 0.5 ? vec3(0.032, 0.014, 0.042) : vec3(0.018, 0.012, 0.048);
+      vec3 hi = uMood > 0.5 && uMood < 1.5 ? vec3(1.06, 0.98, 0.87) : vec3(1.05, 0.99, 0.90);
+      float shW = pow(clamp(1.0 - lum, 0.0, 1.0), 2.0) * 0.45;
+      float hiW = pow(clamp(lum, 0.0, 1.0), 1.6) * 0.45;
+      c += sh * shW;
+      c = mix(c, c * hi, hiW);
+      if (uPropo > 0.5) {
+        c = mix(c, pow(c, vec3(0.96)) * vec3(1.03, 1.01, 0.98), 0.35);
+      }
+      // Soft shoulder rolloff so bright highlights glow instead of clipping harshly
+      c = (c * (1.0 + c * 0.10)) / (1.0 + c * 0.18);
+      return clamp(c, 0.0, 1.0);
+    }
+    void main() {
+      vec2 uv = vUv;
+      // Localized heat shimmer rising above hot stew pots and the stove (High tier)
+      if (uHigh > 0.5) {
+        float haze = 0.0;
+        for (int i = 0; i < 6; i++) {
+          vec4 pt = uPots[i];
+          if (pt.z > 0.5) {
+            vec2 d = (uv - pt.xy) * vec2(1.0, 1.35);
+            float above = smoothstep(0.045, -0.02, d.y) * smoothstep(-0.11, -0.015, d.y);
+            float horiz = exp(-d.x * d.x * 2600.0);
+            haze += above * horiz * pt.w;
+          }
+        }
+        // Stove heat shimmer on the right wall
+        vec2 sd = uv - vec2(0.955, 0.155);
+        haze += smoothstep(0.04, -0.02, sd.y) * smoothstep(-0.12, -0.02, sd.y) * exp(-sd.x * sd.x * 3200.0) * 1.1;
+        if (haze > 0.001) {
+          float wave = sin(uv.y * 190.0 - uTime * 9.0 + uv.x * 60.0) * 0.6
+                     + sin(uv.y * 115.0 - uTime * 6.5 - uv.x * 40.0) * 0.4;
+          uv.x += wave * haze * 0.0014;
+        }
+      }
+      vec3 base = texture2D(uScene, sharpUv(clamp(uv, 0.0, 1.0))).rgb;
+      vec3 bloom = texture2D(uBloom, vUv).rgb;
+
+      // Real-time volumetric lamp shafts, specular sheen, and dynamic flickering light spill
+      vec3 rays = vec3(0.0);
+      float dustDrift = uHigh > 0.5 ? vnoise(vec2(vUv.x * 26.0 + uTime * 0.12, vUv.y * 18.0 - uTime * 0.08)) : 0.65;
+      float rayGain = uHigh > 0.5 ? 0.85 : 0.48;
+      for (int i = 0; i < 12; i++) {
+        if (i >= uLightCount) break;
+        vec2 lp = uLights[i];
+        vec3 lc = uLightCols[i];
+        float flick = 0.93 + 0.07 * sin(uTime * (4.1 + float(i) * 1.3) + float(i) * 2.1);
+        float dy = vUv.y - lp.y;
+        // Soft radial halo around the source
+        vec2 dp = (vUv - lp) * vec2(1.3333, 1.0);
+        float halo = exp(-dot(dp, dp) * 58.0) * 0.14 * flick;
+        rays += lc * halo;
+        // Angled volumetric cone pouring downward
+        if (dy > -0.005 && dy < 0.28) {
+          float dx = abs((vUv.x - lp.x) * 1.3333);
+          float coneW = 0.014 + dy * 0.48;
+          float beam = smoothstep(coneW, coneW * 0.16, dx) * smoothstep(0.28, 0.01, dy) * smoothstep(-0.005, 0.016, dy);
+          float shimmer = 0.72 + 0.28 * dustDrift;
+          rays += lc * beam * shimmer * 0.11 * flick;
+        }
+      }
+      // Cool corridor spill when the entry door swings open
+      if (uDoorOpen > 0.01) {
+        vec2 dd = (vUv - vec2(0.01, 0.44)) * vec2(1.1, 1.4);
+        rays += vec3(0.32, 0.72, 0.85) * exp(-dot(dd, dd) * 18.0) * uDoorOpen * 0.26;
+      }
+
+      // Subtle warm specular reflection sheen on the polished dining floor & counter front
+      float floorMask = smoothstep(0.28, 0.34, vUv.y) * smoothstep(0.96, 0.72, vUv.y);
+      float baseLum = dot(base, vec3(0.299, 0.587, 0.114));
+      vec3 sheen = rays * floorMask * smoothstep(0.18, 0.58, baseLum) * (uHigh > 0.5 ? 0.26 : 0.14);
+
+      // Composite selective bloom (warm-tinted soft screen blend) + volumetric light + sheen
+      vec3 col = base;
+      vec3 bloomTint = mix(bloom, bloom * vec3(1.08, 0.94, 0.82), 0.38);
+      float bStr = uHigh > 0.5 ? 0.46 : 0.32;
+      col = 1.0 - (1.0 - col) * (1.0 - clamp(bloomTint * bStr, 0.0, 0.85));
+      col += rays * rayGain + sheen;
+
+      col = grade(col);
+
+      // Dramatic crimson pulsing rim during Air Raid Drills
+      vec2 vc = vUv - 0.5;
+      float r2 = dot(vc * vec2(1.12, 1.0), vc * vec2(1.12, 1.0));
+      if (uAlarm > 0.01) {
+        float pulse = 0.5 + 0.5 * sin(uTime * 8.0);
+        float edge = smoothstep(0.12, 0.58, r2);
+        col = mix(col, col * vec3(1.16, 0.68, 0.66) + vec3(0.22, 0.02, 0.03), edge * uAlarm * (0.42 + 0.34 * pulse));
+      }
+
+      // Gentle cinematic vignette keeps the eye centered in the mess hall
+      float vigStr = uMood > 1.5 ? 0.46 : 0.32;
+      col *= 1.0 - smoothstep(0.18, 0.66, r2) * vigStr;
+
+      // Ultra-fine organic grain on High tier for tactile HD-2D warmth
+      if (uHigh > 0.5) {
+        float g = (hash(vUv * uOutSize + fract(uTime * 7.3) * 100.0) - 0.5) * 0.018;
+        col += g;
+      }
+
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    }
+  `;
+  function compile(gl, type, src) {
+    const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) { console.warn('Shader error:', gl.getShaderInfoLog(sh)); gl.deleteShader(sh); return null; }
+    return sh;
+  }
+  function link(gl, vsSrc, fsSrc, names) {
+    const vs = compile(gl, gl.VERTEX_SHADER, vsSrc), fs = compile(gl, gl.FRAGMENT_SHADER, fsSrc);
+    if (!vs || !fs) return null;
+    const p = gl.createProgram(); gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { console.warn('Link error:', gl.getProgramInfoLog(p)); return null; }
+    const u = {}; names.forEach(n => u[n] = gl.getUniformLocation(p, n));
+    return { p, u, aPos: gl.getAttribLocation(p, 'aPos') };
+  }
+  function makeTex(gl, w, h) {
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (w && h) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    return t;
+  }
+  function makeFbo(gl, tex) {
+    const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); return f;
+  }
+  function init() {
+    if (S.ok || S.lost) return S.ok;
+    try {
+      const c = document.getElementById('gl'); if (!c) { S.lost = true; return false; }
+      c.width = W; c.height = H;
+      const gl = c.getContext('webgl', { alpha: false, depth: false, stencil: false, antialias: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
+      if (!gl) { S.lost = true; return false; }
+      c.addEventListener('webglcontextlost', e => { e.preventDefault(); S.ok = false; S.lost = true; c.hidden = true; });
+      const progBright = link(gl, VS, FS_BRIGHT, ['uFlipY', 'uScene', 'uThresh']);
+      const progBlur = link(gl, VS, FS_BLUR, ['uFlipY', 'uTex', 'uStep']);
+      const progComp = link(gl, VS, FS_COMP, ['uFlipY', 'uScene', 'uBloom', 'uTexSize', 'uOutSize', 'uTime', 'uHigh', 'uMood', 'uAlarm', 'uPropo', 'uDoorOpen', 'uLights', 'uLightCols', 'uLightCount', 'uPots']);
+      if (!progBright || !progBlur || !progComp) { S.lost = true; return false; }
+      const quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      const tex = makeTex(gl, 0, 0), texA = makeTex(gl, S.bw, S.bh), texB = makeTex(gl, S.bw, S.bh);
+      const fboA = makeFbo(gl, texA), fboB = makeFbo(gl, texB);
+      Object.assign(S, { ok: true, cv: c, gl, quad, tex, texA, texB, fboA, fboB, progBright, progBlur, progComp });
+      return true;
+    } catch (e) { console.warn('WebGL shader init failed, falling back to Canvas2D:', e); S.lost = true; return false; }
+  }
+  function bindQuad(gl, pr) {
+    gl.useProgram(pr.p);
+    gl.bindBuffer(gl.ARRAY_BUFFER, S.quad);
+    gl.enableVertexAttribArray(pr.aPos);
+    gl.vertexAttribPointer(pr.aPos, 2, gl.FLOAT, false, 0, 0);
+  }
+  function active() { return !!(save.settings.shaders && GFX !== 'low' && init()); }
+  function hide() { if (S.cv && !S.cv.hidden) S.cv.hidden = true; }
+  function render(srcCanvas, cssX, cssY, cssW, cssH, outW, outH, room, stations, alarm, propo, doorOpen) {
+    if (!active()) { hide(); return null; }
+    const gl = S.gl, hi = GFX === 'high';
+    const dw = clamp(Math.round(outW), 64, 1600), dh = clamp(Math.round(outH), 64, 1200);
+    if (S.lastW !== dw || S.lastH !== dh) { S.cv.width = dw; S.cv.height = dh; S.lastW = dw; S.lastH = dh; }
+    S.cv.style.left = Math.round(cssX) + 'px'; S.cv.style.top = Math.round(cssY) + 'px';
+    S.cv.style.width = Math.round(cssW) + 'px'; S.cv.style.height = Math.round(cssH) + 'px';
+    if (S.cv.hidden) S.cv.hidden = false;
+    // Collect active lights & hot simmering pot positions from the room
+    const ls = lampSpots(room), lights = S.lights, lcols = S.lcols;
+    let lc = 0;
+    const addL = (x, y, r, g, b) => { if (lc >= 12) return; lights[lc * 2] = x / W; lights[lc * 2 + 1] = y / H; lcols[lc * 3] = r; lcols[lc * 3 + 1] = g; lcols[lc * 3 + 2] = b; lc++; };
+    const warmth = room.decor ? [1.0, .74, .44] : room.dim ? [1.0, .68, .34] : [1.0, .78, .48];
+    for (let i = 0; i < ls.counter.length; i++) addL(ls.counter[i], 54, warmth[0], warmth[1], warmth[2]);
+    for (let i = 0; i < ls.tables.length; i++) addL(ls.tables[i][0], ls.tables[i][1] + 12, warmth[0], warmth[1], warmth[2]);
+    addL(611, 108, 1.0, .48, .20); // warm stove embers
+    addL(114, 76, .62, .52, .95); // District 13 sensor glow
+    const pots = S.pots; pots.fill(0);
+    if (stations) for (let i = 0; i < Math.min(6, stations.length); i++) {
+      const st = stations[i];
+      if (st && st.dish && DISHES[st.dish].hot && st.portions > 0) {
+        pots[i * 4] = st.x / W; pots[i * 4 + 1] = 86 / H; pots[i * 4 + 2] = 1; pots[i * 4 + 3] = DISHES[st.dish].station === 'pot' ? 1 : .6;
+      }
+    }
+    // Upload scene texture
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, S.tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
+    // Pass 1: Bright-pass extraction -> fboA (high threshold so only true emissives & bright highlights bloom)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, S.fboA); gl.viewport(0, 0, S.bw, S.bh);
+    bindQuad(gl, S.progBright);
+    gl.uniform1f(S.progBright.u.uFlipY, 0);
+    gl.uniform1i(S.progBright.u.uScene, 0);
+    gl.uniform1f(S.progBright.u.uThresh, hi ? 0.72 : 0.78);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    // Pass 2: Separable Gaussian bloom blur (2 dual-radius passes on High, 1 on Medium)
+    bindQuad(gl, S.progBlur);
+    gl.uniform1f(S.progBlur.u.uFlipY, 0);
+    gl.uniform1i(S.progBlur.u.uTex, 0);
+    const passes = hi ? [1.2, 2.5] : [1.35];
+    for (let p = 0; p < passes.length; p++) {
+      const sp = passes[p];
+      gl.bindFramebuffer(gl.FRAMEBUFFER, S.fboB); gl.bindTexture(gl.TEXTURE_2D, S.texA);
+      gl.uniform2f(S.progBlur.u.uStep, sp / S.bw, 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, S.fboA); gl.bindTexture(gl.TEXTURE_2D, S.texB);
+      gl.uniform2f(S.progBlur.u.uStep, 0, sp / S.bh); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    // Pass 3: Final HD-2D composite directly to the #gl GPU compositor canvas (zero ReadPixels stall!)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, dw, dh);
+    bindQuad(gl, S.progComp);
+    const u = S.progComp.u;
+    gl.uniform1f(u.uFlipY, 1);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, S.tex); gl.uniform1i(u.uScene, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, S.texA); gl.uniform1i(u.uBloom, 1);
+    gl.uniform2f(u.uTexSize, srcCanvas.width, srcCanvas.height);
+    gl.uniform2f(u.uOutSize, dw, dh);
+    gl.uniform1f(u.uTime, clock);
+    gl.uniform1f(u.uHigh, hi ? 1 : 0);
+    gl.uniform1f(u.uMood, room.dim ? 2 : room.decor ? 1 : 0);
+    gl.uniform1f(u.uAlarm, alarm ? 1 : 0);
+    gl.uniform1f(u.uPropo, propo ? 1 : 0);
+    gl.uniform1f(u.uDoorOpen, clamp(doorOpen || 0, 0, 1));
+    gl.uniform2fv(u.uLights, lights);
+    gl.uniform3fv(u.uLightCols, lcols);
+    gl.uniform1i(u.uLightCount, lc);
+    gl.uniform4fv(u.uPots, pots);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    return S.cv;
+  }
+  return { get ok() { return S.ok; }, get lost() { return S.lost; }, active, hide, render };
+})();
+function blitWorld(x, y, w, h, room, stations, alarm, propo, doorOpen) {
+  const rx = Math.round(x * view.dpr), ry = Math.round(y * view.dpr), rw = Math.round(w * view.dpr), rh = Math.round(h * view.dpr);
+  const sh = room ? FX.render(world, x, y, w, h, rw, rh, room, stations, alarm, propo, doorOpen) : null;
+  if (sh) { ctx.clearRect(rx, ry, rw, rh); }
+  else { FX.hide(); ctx.imageSmoothingEnabled = false; ctx.drawImage(world, 0, 0, world.width, world.height, rx, ry, rw, rh); }
+}
 
 // ---------------------------------------------------------------- HUD (screen space, wraps into rows on narrow windows)
 function hudItems() {
@@ -3322,8 +3656,10 @@ function renderTitle() {
   g = worldCtx; g.setTransform(GS, 0, 0, GS, 0, 0); g.imageSmoothingEnabled = false; g.clearRect(0, 0, W, H);
   const ents = [{ y: titleK.y, f: () => drawChar(heroLook('katniss'), titleK.x, titleK.y, titleK.dir, titleK.t, titleK.moving), shadow: [titleK.x, titleK.y, 13, 4.5] }];
   titleRoom.tables.forEach(t => ents.push({ y: t.cy + 20, f: () => { g.drawImage(TABLE_SPR[t.col], t.cx - 48, t.cy - 22); if (decorOn('table')) paintTableCloth(g, decorOn('table'), t.cx, t.cy); if (decorOn('center')) g.drawImage(CENTER_SPR[decorOn('center')], t.cx - 9, t.cy - 24); }, shadow: [t.cx, t.cy + 22, 50, 7, .35] }));
-  const keep = S; S = null; try { drawScene(titleRoom.stations, titleSae, ents, titleRoom, false); } finally { S = keep; }
-  const sc = Math.max(view.cssW / W, view.cssH / H); ctx.setTransform(1, 0, 0, 1, 0, 0); blitWorld((view.cssW - W * sc) / 2, (view.cssH - H * sc) / 2, W * sc, H * sc);
+  const keep = S; S = null; try { drawScene(titleRoom.stations, titleSae, ents, titleRoom, false, false); } finally { S = keep; }
+  const sc = Math.max(view.cssW / W, view.cssH / H), tx = (view.cssW - W * sc) / 2, ty = (view.cssH - H * sc) / 2;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); blitWorld(tx, ty, W * sc, H * sc, titleRoom, titleRoom.stations, false, false, 0);
+  g = ctx; ctx.setTransform(sc * view.dpr, 0, 0, sc * view.dpr, tx * view.dpr, ty * view.dpr); ctx.imageSmoothingEnabled = false; drawStationLabels(titleRoom.stations);
   uiBegin();
   R(g, 0, 0, view.UIW, view.UIH, 'rgba(22,18,32,.5)');
   pageBegin('title', 380, 'rgba(33,30,43,.9)');
@@ -3594,8 +3930,11 @@ function renderSettings() {
   pHeading('SETTINGS', C.off, 3);
   pText('GRAPHICS', C.amb);
   pButtons(['low', 'medium', 'high'].map(v => ({ label: v.toUpperCase(), on: () => setGfx(v), sel: GFX === v, z: 1 })), 26, 100);
-  pText({ low: 'LOW: NATIVE CSS RESOLUTION, NO DYNAMIC SHADOWS, SIMPLE LIGHTING AND MINIMAL PARTICLES. BEST FOR OLDER DEVICES.', medium: 'MEDIUM: THE STANDARD LOOK. SHARP ON HIGH-DPI SCREENS, CONTACT SHADOWS, LAMP LIGHTING, STEAM AND SPARKLES.', high: 'HIGH: THE WORLD RENDERS AT 2X INTERNALLY FOR SMOOTH SUB-PIXEL MOVEMENT, WITH SOFT SHADOWS, SMOOTH LAMP LIGHT, WARM HALOS AND GLOW, AND EXTRA STEAM AND SPARKLES.' }[GFX], C.dim);
+  pText({ low: 'LOW: NATIVE CSS RESOLUTION, NO DYNAMIC SHADOWS, SIMPLE LIGHTING, NO SHADERS. BEST FOR OLDER DEVICES.', medium: 'MEDIUM: SHARP HIGH-DPI LOOK, CONTACT SHADOWS, LAMP LIGHTING, STEAM AND STANDARD WEBGL SHADERS (BLOOM, LIGHTING, COLOR GRADING).', high: 'HIGH: 2X INTERNAL WORLD, SOFT SHADOWS, FULL HD-2D WEBGL SHADERS (WIDE BLOOM, VOLUMETRIC LAMP RAYS, POT HEAT HAZE, SPECULAR SHEEN).' }[GFX], C.dim);
   pText('CHANGES APPLY INSTANTLY, EVEN MID-SHIFT.', C.mute);
+  pText('SHADERS', C.amb);
+  pButtons([{ label: save.settings.shaders ? 'SHADERS: ON' : 'SHADERS: OFF', on: () => setShaders(!save.settings.shaders), sel: !!save.settings.shaders, z: 1 }], 26);
+  pText(GFX === 'low' ? 'SWITCH GRAPHICS TO MEDIUM OR HIGH TO ENABLE WEBGL SHADERS.' : FX.lost ? 'WEBGL UNAVAILABLE ON THIS DEVICE; USING CANVAS2D FALLBACK.' : 'GLSL BLOOM, VOLUMETRIC LAMP RAYS, HEAT HAZE AND FILMIC COLOR GRADING. TOGGLE TO COMPARE.', C.mute);
   diffPicker();
   pText('SCREEN SHAKE', C.amb);
   pButtons([{ label: save.settings.shake ? 'SHAKE: ON' : 'SHAKE: OFF', on: () => { save.settings.shake = !save.settings.shake; writeSave(save); if (save.settings.shake) addShake(4, .3); }, z: 1 }], 26);
@@ -3713,6 +4052,7 @@ function renderPausePage() {
   pButtons([{ label: 'RESUME', on: () => { paused = false; setAmbient(true); }, primary: true }], 30);
   pText('GRAPHICS', C.dim, 'c');
   pButtons(['low', 'medium', 'high'].map(v => ({ label: v.toUpperCase(), on: () => setGfx(v), sel: GFX === v, z: 1 })), 24, 80);
+  pButtons([{ label: save.settings.shaders ? 'SHADERS: ON' : 'SHADERS: OFF', on: () => setShaders(!save.settings.shaders), sel: !!save.settings.shaders, z: 1 }], 24);
   pButtons([{ label: muted ? 'SOUND: OFF' : 'SOUND: ON', on: () => setMuted(!muted), z: 1 }, { label: save.settings.music ? 'MUSIC: ON' : 'MUSIC: OFF', on: () => setMusic(!save.settings.music), z: 1 }], 24, 100);
   if (S.mode === 'endless') pButtons([{ label: 'END RUN AND SCORE', on: () => { paused = false; endSession(); }, amber: true, z: 1 }], 24);
   else pButtons([{ label: 'RESTART SHIFT', on: () => startSession(S.mode === 'challenge' ? challengeDef(S.def.ci) : levelDef(S.def.li), S.hero), z: 1 }], 24);
@@ -3722,13 +4062,17 @@ function renderPausePage() {
 function uiBegin() { g = ctx; ctx.setTransform(view.uis * view.dpr, 0, 0, view.uis * view.dpr, (view.ox || 0) * view.dpr, (view.oy || 0) * view.dpr); ctx.imageSmoothingEnabled = false; }
 function renderPlay(frozen) {
   ensureRoom(S.room);
-  renderWorld(frozen);
-  const so = shakeOff(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  renderWorldScene();
+  const so = shakeOff(), wx = view.wx + so.x, wy = view.wy + so.y; ctx.setTransform(1, 0, 0, 1, 0, 0);
   { // a hard pixel frame around the playfield so it sits in the page instead of floating on black
-    const u = Math.max(1, Math.round(view.ws * view.dpr)), fx = Math.round((view.wx + so.x) * view.dpr), fy = Math.round((view.wy + so.y) * view.dpr), fw = Math.round(W * view.ws * view.dpr), fh = Math.round(H * view.ws * view.dpr);
+    const u = Math.max(1, Math.round(view.ws * view.dpr)), fx = Math.round(wx * view.dpr), fy = Math.round(wy * view.dpr), fw = Math.round(W * view.ws * view.dpr), fh = Math.round(H * view.ws * view.dpr);
     ctx.fillStyle = '#07050c'; ctx.fillRect(fx - 3 * u, fy - 3 * u, fw + 6 * u, fh + 6 * u); ctx.fillStyle = '#3a3352'; ctx.fillRect(fx - 2 * u, fy - 2 * u, fw + 4 * u, fh + 4 * u); ctx.fillStyle = '#15111f'; ctx.fillRect(fx - u, fy - u, fw + 2 * u, fh + 2 * u);
   }
-  blitWorld(view.wx + so.x, view.wy + so.y, W * view.ws, H * view.ws);
+  const alarm = !!(S.ev && S.ev.kind === 'drill'), propo = !!(S.ev && S.ev.kind === 'propo');
+  blitWorld(wx, wy, W * view.ws, H * view.ws, S.room, S.stations, alarm, propo, S.door);
+  // World-space UI renders straight onto the display canvas after shaders so labels, hearts, bubbles & text stay razor-sharp
+  g = ctx; ctx.setTransform(view.ws * view.dpr, 0, 0, view.ws * view.dpr, wx * view.dpr, wy * view.dpr); ctx.imageSmoothingEnabled = false;
+  drawWorldUI(frozen);
   uiBegin(); drawHUD(); if (!frozen) drawOverlays();
 }
 
@@ -3759,6 +4103,7 @@ function render() {
   layout();
   buttons = []; curPage = null; PG = null;
   ctx.setTransform(1, 0, 0, 1, 0, 0); if (!BGG || BGG.h !== cv.height) { BGG = { h: cv.height, g: ctx.createLinearGradient(0, 0, 0, cv.height) }; BGG.g.addColorStop(0, '#1d1829'); BGG.g.addColorStop(1, '#0d0b14'); } ctx.fillStyle = BGG.g; ctx.fillRect(0, 0, cv.width, cv.height);
+  if (screen !== 'title' && screen !== 'play' && screen !== 'results') FX.hide();
   if (screen === 'title') renderTitle();
   else if (screen === 'howto') renderHow();
   else if (screen === 'board') renderBoard();
@@ -3793,7 +4138,7 @@ requestAnimationFrame(frame);
 if (DEV) window.PP = {
   get screen() { return screen; }, set screen(v) { screen = v; }, get S() { return S; }, get save() { return save; }, get buttons() { return buttons; }, get view() { return view; }, get gfx() { return GFX; },
   tapWorld: (x, y) => { if (screen === 'play' && !paused) playTap(x, y); }, tapUI: (x, y) => { const b = hitButton({ x, y }); if (b && !b.disabled) { b.on(); return true; } return false; },
-  get music() { return MUS; }, musicStep, MX, INST, levelDef, startSession, endlessDef, challengeDef, chooseOrders, LIGHT, openCall, callAlly, CHALLENGES, BOSSES, ALLY, NLEV, get ally() { return S && S.ally; }, openLevel, setGfx, checkSecrets, scrolls, heroUnlocked, endSession: () => endSession(), startEvent: k => startEvent(k), get toasts() { return toasts; }, get PG() { return PG; }, get selHero() { return selHero; }, get paused() { return paused; },
+  get music() { return MUS; }, musicStep, MX, INST, levelDef, startSession, endlessDef, challengeDef, chooseOrders, LIGHT, openCall, callAlly, CHALLENGES, BOSSES, ALLY, NLEV, get ally() { return S && S.ally; }, openLevel, setGfx, setShaders, FX, checkSecrets, scrolls, heroUnlocked, endSession: () => endSession(), startEvent: k => startEvent(k), get toasts() { return toasts; }, get PG() { return PG; }, get selHero() { return selHero; }, get paused() { return paused; },
   setInsets: v => { insetOverride = v; layoutKey = ''; }, get TXC() { return TXC; },
   setSave: s => { save = normalizeSave(s); checkSecrets(save); writeSave(save); paintedRoom = null; },
 };
