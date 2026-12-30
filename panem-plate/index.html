@@ -59,6 +59,7 @@ let GS = 1; // world supersample (2 on High graphics)
 g.imageSmoothingEnabled = false;
 const QS = new URLSearchParams(location.search);
 const DEV = QS.get('devtools') === '1'; // test hooks and the speed override only exist with ?devtools=1
+const BUILD = { n: 22, date: '2026-12-30' }; // shown on the menu; raise n and set the date with every update
 const SPEED = (() => { const v = DEV ? +QS.get('speed') : 0; return v > 0 ? Math.min(20, v) : 1; })();
 
 // ---------------------------------------------------------------- utils
@@ -4196,8 +4197,15 @@ function renderTitle() {
   if (!storageOK) pText('BROWSER STORAGE BLOCKED - USE EXPORT SAVE TO KEEP PROGRESS', C.amb, 'c');
   const corner = PG.x + PG.w + 12 < view.UIW - 34;
   if (!corner) pButtons([{ label: muted ? 'SOUND: OFF' : 'SOUND: ON', on: () => setMuted(!muted), z: 1 }], 24);
-  pText('AN UNOFFICIAL FAN GAME', C.mute, 'c');
+  pText('AN UNOFFICIAL FAN GAME', C.mute, 'c'); pSpace(12);
   pageEnd();
+  { // beside the panel when it fits (short form if tight), otherwise on a slim footer so it never sits on a button
+    const side = view.UIW - 8 - (PG.x + PG.w + 12), full = 'BUILD ' + BUILD.n + ' - ' + BUILD.date, short = 'BUILD ' + BUILD.n, b = textW(full) + 9 > side && textW(short) + 9 <= side ? short : full;
+    const w = textW(b) + 9, x = Math.round(view.UIW - w - 8), y = Math.round(view.UIH - 15);
+    if (w > side) { R(g, PG.x - 8, y - 2, PG.w + 16, view.UIH - y + 3, '#1e1b28'); R(g, PG.x - 8, y - 2, PG.w + 16, 1, '#48425a'); }
+    else { R(g, x - 1, y - 1, w + 2, 15, C.out); R(g, x, y, w, 13, '#2b2737'); }
+    text(g, b, x + 5, y + 3, C.purL);
+  }
   if (corner) muteButton(view.UIW - 34, 6);
 }
 const HOW = [
