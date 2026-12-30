@@ -238,7 +238,7 @@ function POLY(pts, light = .1) {
   const f = (x, y) => { let ins = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) ins = !ins; } return ins ? light : null; };
   f.bb = [Math.min(...xs) - 1, Math.min(...ys) - 1, Math.max(...xs) + 1, Math.max(...ys) + 1]; return f;
 }
-const silCache = new Map();
+const silCache = new WeakMap(); // weak: a diner's shapes are freed when the diner leaves
 function silhouette(s, col) {
   const key = col; let m = silCache.get(s); if (!m) { m = {}; silCache.set(s, m); }
   if (m[key]) return m[key];
@@ -3624,7 +3624,11 @@ const FX = (() => {
       c.width = W; c.height = H;
       const gl = c.getContext('webgl', { alpha: false, depth: false, stencil: false, antialias: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
       if (!gl) { S.lost = true; return false; }
-      c.addEventListener('webglcontextlost', e => { e.preventDefault(); S.ok = false; S.lost = true; c.hidden = true; });
+      if (!S.watched) { // phones drop the graphics context in the background: fall back to 2D, then rebuild everything when it returns
+        S.watched = true;
+        c.addEventListener('webglcontextlost', e => { e.preventDefault(); S.ok = false; S.lost = true; c.hidden = true; });
+        c.addEventListener('webglcontextrestored', () => { Object.assign(S, { ok: false, lost: false, progVol: null, bakedVer: -1, sceneW: 0, sceneH: 0, lastW: 0, lastH: 0, volW: 0 }); });
+      }
       const progComp = link(gl, VS, FS_COMP, ['uFlipY', 'uScene', 'uLight', 'uRays', 'uHeat', 'uTime', 'uGlowStr', 'uCoreStr', 'uHigh', 'uSat', 'uSh', 'uHi', 'uAlarmPulse', 'uPropo', 'uDoorOpen', 'uVol', 'uVolStr']);
       if (!progComp) { S.lost = true; return false; }
       const quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad);
