@@ -3,9 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Panem Plate">
 <title>Panem Plate</title>
 <style>
-  html,body{margin:0;height:100%;background:#14111c;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;-webkit-text-size-adjust:100%;background:#14111c;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
   canvas{display:block;position:absolute;left:0;top:0;image-rendering:pixelated;image-rendering:crisp-edges}
   #gl{z-index:0;pointer-events:none;image-rendering:auto}
   #gl[hidden]{display:none}
@@ -2777,9 +2781,16 @@ function layout() {
   view.UIW = cssW / view.uis; view.UIH = cssH / view.uis;
   const portBar = view.UIW < 340 && view.UIH >= 380;
   view.portBar = portBar;
+  view.land = cssW > cssH * 1.4 && cssH < 480 && cssW >= 520; // a phone held sideways
   view.rows = hudRows(); view.topH = view.rows.length * 26 + 2; view.botH = portBar ? 122 : (view.UIH < 200 || view.UIW < 300 ? 0 : 18);
   const top = view.topH * view.uis, aw = cssW, ah = Math.max(40, cssH - (view.topH + view.botH) * view.uis);
   view.ws = Math.min(aw / W, ah / H); view.wx = ins.l + (aw - W * view.ws) / 2; view.wy = ins.t + top + (ah - H * view.ws) / 2;
+  if (view.land) { // the room takes the full height (only ceiling and floor edge may crop) and everything else moves into two side panels
+    view.rows = []; view.topH = view.botH = 0;
+    view.ws = Math.min(cssH / 440, (cssW - 2 * 66 * view.uis) / W); view.wx = ins.l + (cssW - W * view.ws) / 2;
+    const spare = cssH - H * view.ws; view.wy = ins.t + (spare < 0 ? spare * .55 : spare / 2);
+    view.panel = (cssW - W * view.ws) / 2 / view.uis;
+  } else view.panel = 0;
 }
 const toUI = (cx, cy) => ({ x: (cx - (view.ox || 0)) / view.uis, y: (cy - (view.oy || 0)) / view.uis });
 const toWorld = (cx, cy) => ({ x: (cx - view.wx) / view.ws, y: (cy - view.wy) / view.ws });
@@ -3763,8 +3774,8 @@ function hudRows() {
   return rows;
 }
 function drawHUD() {
-  const rows = view.rows || hudRows(), endless = S.mode === 'endless';
-  { const tH = view.topH; R(g, 0, 0, view.UIW, tH, '#2b2737'); R(g, 0, 0, view.UIW, 1, '#48425a'); rows.forEach((_, ri) => R(g, 0, 14 + ri * 26, view.UIW, 12, '#231f2e'));
+  const rows = view.rows || hudRows(), endless = S.mode === 'endless', PX = view.panel; // PX: where the room starts, right of the side panel
+  if (view.land) drawSidePanels(endless); else { const tH = view.topH; R(g, 0, 0, view.UIW, tH, '#2b2737'); R(g, 0, 0, view.UIW, 1, '#48425a'); rows.forEach((_, ri) => R(g, 0, 14 + ri * 26, view.UIW, 12, '#231f2e'));
     R(g, 0, tH - 3, view.UIW, 1, '#8f88a6'); R(g, 0, tH - 2, view.UIW, 2, C.out); R(g, 0, tH, view.UIW, 2, 'rgba(0,0,0,.35)'); }
   rows.forEach((row, ri) => {
     const used = row.reduce((a, it) => a + it.w + 6, -6), extra = Math.max(0, view.UIW - 8 - used) / Math.max(1, row.length - 1);
@@ -3776,9 +3787,9 @@ function drawHUD() {
   const yb = Math.max(view.topH + 3, worldTopUI - 46 > view.topH + 3 ? worldTopUI - 24 : view.topH + 3), ch = S.chain;
   if (ch.n >= 1 && ch.kind) {
     const mult = Math.min(3, ch.n), pop = ch.pulse > .3 ? 2 : 0, lbl = ch.kind.toUpperCase() + ' CHAIN', w = textW(lbl) + 58;
-    R(g, 4 - pop, yb - pop, w + 4 + pop * 2, 18 + pop * 2, C.out); R(g, 6, yb + 2, w, 14, mult > 1 ? C.ambD : '#454053');
-    text(g, lbl, 11, yb + 6, C.off); text(g, 'X' + mult, 6 + w - 16, yb + 6, mult > 1 ? C.ambL : C.dim);
-    for (let i = 0; i < 3; i++) R(g, 6 + w - 46 + i * 9, yb + 7, 6, 6, i < mult ? C.ambL : C.out);
+    R(g, PX + 4 - pop, yb - pop, w + 4 + pop * 2, 18 + pop * 2, C.out); R(g, PX + 6, yb + 2, w, 14, mult > 1 ? C.ambD : '#454053');
+    text(g, lbl, PX + 11, yb + 6, C.off); text(g, 'X' + mult, PX + 6 + w - 16, yb + 6, mult > 1 ? C.ambL : C.dim);
+    for (let i = 0; i < 3; i++) R(g, PX + 6 + w - 46 + i * 9, yb + 7, 6, 6, i < mult ? C.ambL : C.out);
   }
   const e = S.ev;
   if (e) {
@@ -3787,14 +3798,14 @@ function drawHUD() {
     else if (e.kind === 'drill') { s = 'LOCKDOWN IN ' + Math.ceil(e.len - e.t) + 'S'; col = Math.floor(clock * 4) % 2 ? C.red : C.amb; }
     else if (e.kind === 'banquet') { s = 'CAPITOL BANQUET ' + Math.ceil(e.len - e.t) + 'S'; col = C.gold; }
     else s = 'HUNGRY SQUAD ARRIVING';
-    const w = textW(s) + 12, x = view.UIW - w - 4, y = (ch.n >= 1 && ch.kind && view.UIW < textW(s) + 220) ? yb - (worldTopUI - 46 > view.topH + 3 ? 22 : -22) : yb;
+    const w = textW(s) + 12, x = view.UIW - PX - w - 4, y = (ch.n >= 1 && ch.kind && view.UIW - PX * 2 < textW(s) + 220) ? yb - (worldTopUI - 46 > view.topH + 3 ? 22 : -22) : yb;
     R(g, x - 2, y, w + 4, 18, C.out); R(g, x, y + 2, w, 14, 'rgba(30,26,40,.95)'); text(g, s, x + 6, y + 6, col);
   }
   const bg = S.groups.find(gp => gp.boss && gp.state !== 'leave');
   if (bg) {
     const more = S.bossQ.filter(p => !p.done).length;
     const s = bg.boss.tag + ' COURSE ' + bg.boss.course + '/' + bg.boss.total + (more ? '  +' + more + ' MORE' : ''), w = textW(s) + 12, y = (ch.n >= 1 && ch.kind) ? yb - (worldTopUI - 46 > view.topH + 3 ? 22 : -22) : yb;
-    R(g, 2, y, w + 4, 18, C.out); R(g, 4, y + 2, w, 14, 'rgba(30,26,40,.95)'); text(g, s, 10, y + 6, C.gold);
+    R(g, PX + 2, y, w + 4, 18, C.out); R(g, PX + 4, y + 2, w, 14, 'rgba(30,26,40,.95)'); text(g, s, PX + 10, y + 6, C.gold);
   }
   // mobile portrait quick-tap station bar (replaces thin schedule band on narrow tall screens)
   if (!view.botH) return;
@@ -3811,6 +3822,53 @@ function drawHUD() {
     if (i < sch.length - 1 && x + wv < view.UIW) text(g, '>', x + textW(s) + 8, by + 7, C.purDD);
     x += wv;
   }
+}
+// quick actions under the thumb: pick the next diner, water, empty hands
+function mobileActs(blink) {
+  const qg = S.queue.find(q => q.state === 'queue' || q.state === 'enter');
+  const qWait = qg && !S.selected && S.tables.some(t => t.state === 'empty' && t.cap >= qg.size);
+  const acts = [{
+    label: S.selected ? 'DINER ON' : 'DINER',
+    on: () => { const grp = S.queue.find(q => q.state === 'queue' || q.state === 'enter'); if (grp) { initAudio(); S.selected = S.selected === grp ? null : grp; if (S.selected) { sfx.select(); sayGrp(grp, pickLine(TALK.select), { force: true }); } else sfx.tap(); } else sfx.error(); },
+    sel: !!S.selected, amber: !!qWait && blink, disabled: !qg && !S.selected,
+  }];
+  if (S.up.drink) acts.push({ label: 'WATER', on: () => { initAudio(); enqueue({ type: 'drink', i: 0 }); }, z: 1 });
+  if (S.K.hands.length > 0) acts.push({ label: 'WASTE', on: () => { initAudio(); enqueue({ type: 'bin', i: 0 }); }, z: 1 });
+  return acts;
+}
+// phone held sideways: score and controls on the left, food and actions on the right
+function drawSidePanels(endless) {
+  const P = view.panel, ox = (view.ox || 0) / view.uis, H0 = view.UIH, full = view.fullH / view.uis + 2, pw = Math.floor(Math.min(88, Math.max(60, P - 9))), lx = Math.round((P - 3 - pw) / 2), rx = Math.round(view.UIW - P + 3 + (P - 3 - pw) / 2), mid = lx + pw / 2, blink = Math.floor(clock * 5) % 2;
+  [[-ox - 1, P + ox + 1, P - 2], [view.UIW - P, P + ox + 1, view.UIW - P]].forEach(([x, w, edge]) => { R(g, x, -2, w, full, '#231f2e'); for (let y = 20; y < H0; y += 48) R(g, x, y, w, 1, '#2b2737'); R(g, edge, -2, 2, full, C.out); });
+  R(g, P - 3, -2, 1, full, '#8f88a6'); R(g, view.UIW - P + 2, -2, 1, full, '#8f88a6');
+  // left: pause + sound, clock, wave, credits, hands, served/lost, call
+  const tight = H0 < 236, st = tight ? 23 : Math.min(30, (H0 - 26) / 7.6); let y = 5;
+  hudItem('pause', mid - 30, y, 26, endless); hudItem('mute', mid + 4, y, 26, endless); y += st + 2;
+  hudItem('clock', mid - 28, y, 58, endless); y += st - 6;
+  hudItem('wave', lx, y, pw, endless); y += st - 5;
+  const met = !endless && S.credits >= S.def.goal, top = endless ? Math.max(100, Math.ceil((S.credits + 1) / 250) * 250) : S.def.expert, bw = pw - 4, fw = Math.round(bw * clamp(S.credits / top, 0, 1));
+  text(g, endless ? S.credits + ' CR' : S.credits + '/' + S.def.goal, mid, y + 3, met ? C.purL : S.credPop > 0 ? C.ambL : C.off, 1, 'c');
+  if (S.credPop > 0) R(g, lx - 1, y + 12, pw + 2, 12, C.ambL);
+  R(g, lx, y + 13, pw, 10, C.out); R(g, lx + 2, y + 15, bw, 6, '#332f3f'); if (fw) { R(g, lx + 2, y + 15, fw, 6, met ? C.purL : C.amb); R(g, lx + 2, y + 15, fw, 1, met ? '#ece5fb' : C.ambL); R(g, lx + 2, y + 19, fw, 2, met ? C.pur : C.ambD); }
+  if (!endless) { const gx = lx + 2 + Math.round(bw * S.def.goal / S.def.expert); R(g, gx - 1, y + 11, 4, 14, C.out); R(g, gx, y + 12, 2, 12, met ? C.purL : C.off); }
+  y += st + 2;
+  hudItem('hands', mid - 31, y, 62, endless); y += st + 1;
+  if (endless) { for (let i = 0; i < STRIKES; i++) R(g, Math.round(mid - STRIKES * 4.5) + i * 9, y + 4, 7, 11, i < S.lost ? C.red : '#3a3547'); }
+  else { const a = 'OK ' + S.served, b = 'X ' + S.lost, w = textW(a) + textW(b) + 8, x = Math.round(mid - w / 2); text(g, a, x, y + 6, C.off); text(g, b, x + textW(a) + 8, y + 6, S.lost ? C.purL : C.mute); }
+  y += st - 8;
+  if (canCall()) hudItem('call', lx + 2, Math.min(y, H0 - 26), pw - 4, endless);
+  // right: one tall button per dish, then the quick actions
+  const list = S.stations.filter(s2 => s2.dish), acts = mobileActs(blink), gap = 3, ah = H0 < 225 ? 19 : H0 < 262 ? 22 : 26, actsH = 3 * (ah + gap), ch = Math.min(34, (H0 - 5 - actsH) / Math.max(1, list.length) - gap);
+  const canGrab = S.K.hands.length < S.cap, refill = (S.mode === 'endless' || S.def.refill) && S.refillT <= 10;
+  list.forEach((s2, i) => {
+    const y0 = Math.round(4 + i * (ch + gap)), h = Math.round(ch), d = DISHES[s2.dish], out = s2.portions <= 0, low = !out && s2.portions <= 2, want = canGrab && !out && S.tables.some(t => t.state === 'ordering' && seatFor(t, s2.dish) >= 0);
+    buttons.push({ x: rx, y: y0, w: pw, h: h + gap, on: () => { initAudio(); enqueue({ type: 'station', i: s2.i }); }, disabled: false });
+    R(g, rx, y0, pw, h, want ? (blink ? C.ambL : C.amb) : C.out); R(g, rx + 2, y0 + 2, pw - 4, h - 4, out ? '#3b1e25' : want ? '#3d3448' : '#332f3f'); R(g, rx + 2, y0 + 2, 3, h - 4, out ? C.metalDD : d.col);
+    const big = h >= 21 && pw >= 60, tx = rx + (big ? 30 : 9), ty = y0 + Math.floor(h / 2); if (big) g.drawImage(DISH_SPR[s2.dish], rx + 5, y0 + Math.round((h - 20) / 2));
+    const qty = out ? (refill ? Math.ceil(S.refillT) + 'S' : 'OUT') : 'X' + s2.portions, qc = out ? '#f29a90' : low ? (blink ? C.ambL : C.amb) : C.dim;
+    if (big) { text3(g, d.short, tx, ty - 8, out ? '#f29a90' : want ? C.ambL : C.off); text(g, qty, tx, ty, qc); } else { text3(g, d.short, tx, ty - 2, out ? '#f29a90' : want ? C.ambL : C.off); text3(g, qty, rx + pw - 4 - text3W(qty), ty - 2, qc); }
+  });
+  acts.forEach((a, i) => button(rx, Math.round(H0 - 3 - (acts.length - i) * (ah + gap) + gap), pw, ah, a.label, a.on, { sel: a.sel, amber: a.amber, disabled: a.disabled, z: 1 }));
 }
 function drawMobileBar(by) {
   R(g, 0, by, view.UIW, view.botH, '#231f2e'); R(g, 0, by, view.UIW, 2, C.out); R(g, 0, by + 2, view.UIW, 1, '#48425a'); R(g, 0, by - 2, view.UIW, 2, 'rgba(0,0,0,.35)');
@@ -3837,15 +3895,7 @@ function drawMobileBar(by) {
     text(g, qty, tx, y + 19, out ? '#f29a90' : low ? (blink ? C.ambL : C.amb) : C.dim);
   });
   const actY = by + view.botH - 29, actH = 24;
-  const qg = S.queue.find(q => q.state === 'queue' || q.state === 'enter');
-  const qWait = qg && !S.selected && S.tables.some(t => t.state === 'empty' && t.cap >= qg.size);
-  const acts = [{
-    label: S.selected ? 'DINER ON' : 'DINER',
-    on: () => { const grp = S.queue.find(q => q.state === 'queue' || q.state === 'enter'); if (grp) { initAudio(); S.selected = S.selected === grp ? null : grp; if (S.selected) { sfx.select(); sayGrp(grp, pickLine(TALK.select), { force: true }); } else sfx.tap(); } else sfx.error(); },
-    sel: !!S.selected, amber: !!qWait && blink, disabled: !qg && !S.selected,
-  }];
-  if (S.up.drink) acts.push({ label: 'WATER', on: () => { initAudio(); enqueue({ type: 'drink', i: 0 }); }, z: 1 });
-  if (S.K.hands.length > 0) acts.push({ label: 'WASTE', on: () => { initAudio(); enqueue({ type: 'bin', i: 0 }); }, z: 1 });
+  const acts = mobileActs(blink);
   const aw = (pw - gap * (acts.length - 1)) / acts.length;
   acts.forEach((a, i) => button(pad + i * (aw + gap), actY, aw, actH, a.label, a.on, { sel: a.sel, amber: a.amber, disabled: a.disabled, z: 1, hitH: 28 }));
 }
@@ -3907,15 +3957,16 @@ function currentHint() {
   return '';
 }
 function drawOverlays() {
+  const VW = view.UIW - view.panel * 2; // width of the room area
   const h = currentHint();
-  if (h) { const lines = wrap(h, view.UIW - 24), hh = lines.length * 11 + 6, y = view.UIH - view.botH - hh - 4, w = Math.max(...lines.map(l => textW(l))) + 20, x = Math.round(view.UIW / 2 - w / 2);
+  if (h) { const lines = wrap(h, VW - 24), hh = lines.length * 11 + 6, y = view.UIH - view.botH - hh - 4, w = Math.max(...lines.map(l => textW(l))) + 20, x = Math.round(view.UIW / 2 - w / 2);
     R(g, x + 1, y - 3, w - 2, hh + 1, C.out); R(g, x, y - 2, w, hh - 1, C.out); R(g, x + 1, y - 2, w - 2, hh - 1, '#2b2737'); R(g, x + 1, y - 2, 3, hh - 1, C.pur);
     lines.forEach((l, i) => text(g, l, view.UIW / 2, y + 3 + i * 11, C.off, 1, 'c')); }
   if (S.banner) {
     const b = S.banner, a = Math.min(1, b.t * 4, (b.life - b.t) * 3);
     g.globalAlpha = clamp(a, 0, 1);
-    let z = 2; while (z > 1 && textW(b.a, z) > view.UIW - 40) z--;
-    const sub = wrap(b.b, view.UIW - 50), w = Math.min(view.UIW - 20, Math.max(textW(b.a, z), ...sub.map(l => textW(l))) + 30), hgt = 7 * z + 16 + sub.length * 11;
+    let z = 2; while (z > 1 && textW(b.a, z) > VW - 40) z--;
+    const sub = wrap(b.b, VW - 50), w = Math.min(VW - 20, Math.max(textW(b.a, z), ...sub.map(l => textW(l))) + 30), hgt = 7 * z + 16 + sub.length * 11;
     const strips = view.topH + 3 + (S.chain.n >= 1 && S.chain.kind ? 20 : 0) + (S.ev ? 22 : 0) + (S.groups.some(gp => gp.boss && gp.state !== 'leave') ? 22 : 0);
     const y = strips + 4 - Math.round((1 - clamp(b.t * 6, 0, 1)) * 10); // drops in under the HUD, clear of the tables
     panel(view.UIW / 2 - w / 2, y, w, hgt); text(g, b.a, view.UIW / 2, y + 7, C.off, z, 'c', C.out);
@@ -3961,6 +4012,7 @@ function renderTitle() {
   if (!storageOK) pText('BROWSER STORAGE BLOCKED - USE EXPORT SAVE TO KEEP PROGRESS', C.amb, 'c');
   const corner = PG.x + PG.w + 12 < view.UIW - 34;
   if (!corner) pButtons([{ label: muted ? 'SOUND: OFF' : 'SOUND: ON', on: () => setMuted(!muted), z: 1 }], 24);
+  if (TOUCH && view.UIH > view.UIW) pText('TIP: TURN YOUR PHONE SIDEWAYS FOR A BIGGER KITCHEN.', C.ambL, 'c');
   pText('AN UNOFFICIAL FAN GAME', C.mute, 'c');
   pageEnd();
   if (corner) muteButton(view.UIW - 34, 6);
